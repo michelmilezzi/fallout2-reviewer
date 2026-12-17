@@ -1,0 +1,318 @@
+// Review workflow: reading file pairs from the content repo, keeping files
+// marked as reviewed in the reviewer's open session, and turning a session
+// into one pull request at End review.
+//
+// A file counts as reviewed only once its pull request is merged; sync()
+// learns that by asking the repo, so no webhook is needed.
+
+import { checkLine, DEFAULT_LENGTH_RULE, type LengthRule } from "../shared/checks.ts";
+import { decodeCp1252, encodeCp1252 } from "../shared/codec.ts";
+import { formatOf, normalizeMsgText, pairEntries, parseEntries, rebuild, type Format, type PairedLine } from "../shared/formats.ts";
+import type { Db } from "./db.ts";
+import type { RepoBackend } from "./repo/types.ts";
+
+export const ORIGINAL_DIR = "original/";
+export const TRANSLATED_DIR = "translated/";
+
+export type FileState = "unreviewed" | "marked" | "pending" | "reviewed";
+
+export interface FileSummary {
+  path: string;
+  folder: string;
+  format: Format;
+  translated: boolean;
+  state: FileState;
+}
+
+export interface Reviewer {
+  login: string;
+  name: string;
+  email: string;
+}
+
+export class HttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+interface SessionRow {
+  id: number;
+  login: string;
+  status: string;
+  branch: string | null;
+  pr_number: number | null;
+  pr_url: string | null;
+  created_at: string;
+  submitted_at: string | null;
+  resolved_at: string | null;
+}
+
+interface SessionFileRow {
+  session_id: number;
+  path: string;
+  texts: string[];
+  lines_total: number;
+  lines_changed: number;
+  warnings: number;
+  marked_at: string;
+}
+
+export class Reviews {
+  private head?: { sha: string; at: number };
+  private lastSync = 0;
+
+  private repo: RepoBackend;
+  private db: Db;
+  private rule: LengthRule;
+
+  constructor(repo: RepoBackend, db: Db, rule = DEFAULT_LENGTH_RULE) {
+    this.repo = repo;
+    this.db = db;
+    this.rule = rule;
+  }
+
+  /** Default branch head, cached for 30 seconds. */
+  async headSha(): Promise<string> {
+    if (!this.head || Date.now() - this.head.at > 30_000) {
+      this.head = { sha: await this.repo.headSha(), at: Date.now() };
+    }
+    return this.head.sha;
+  }
+
+  private async fileStates(login: string): Promise<Map<string, FileState>> {
+    const rows = await this.db.query<{ path: string; status: string; login: string }>(
+      `select f.path, s.status, s.login from session_files f join review_sessions s on s.id = f.session_id
+       where s.status in ('merged', 'submitted') or (s.status = 'open' and s.login = $1)`,
+      [login],
+    );
+    const rank: Record<FileState, number> = { unreviewed: 0, reviewed: 1, marked: 2, pending: 3 };
+    const states = new Map<string, FileState>();
+    for (const r of rows) {
+      const state: FileState = r.status === "merged" ? "reviewed" : r.status === "submitted" ? "pending" : "marked";
+      if (rank[state] > rank[states.get(r.path) ?? "unreviewed"]) states.set(r.path, state);
+    }
+    return states;
+  }
+
+  async listFiles(login: string): Promise<FileSummary[]> {
+    const sha = await this.headSha();
+    const all = await this.repo.listFiles(sha);
+    const translated = new Set(all.filter((p) => p.startsWith(TRANSLATED_DIR)).map((p) => p.slice(TRANSLATED_DIR.length)));
+    const states = await this.fileStates(login);
+    return all
+      .filter((p) => p.startsWith(ORIGINAL_DIR) && formatOf(p))
+      .map((p) => {
+        const path = p.slice(ORIGINAL_DIR.length);
+        return {
+          path,
+          folder: path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "",
+          format: formatOf(path)!,
+          translated: translated.has(path),
+          state: states.get(path) ?? "unreviewed",
+        };
+      })
+      .sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  private async loadPair(sha: string, path: string) {
+    const format = formatOf(path);
+    if (!format || path.includes("..")) throw new HttpError(400, "Unsupported file");
+    let originalBytes: Uint8Array, translatedBytes: Uint8Array;
+    try {
+      originalBytes = await this.repo.readFile(sha, ORIGINAL_DIR + path);
+      translatedBytes = await this.repo.readFile(sha, TRANSLATED_DIR + path);
+    } catch {
+      throw new HttpError(404, `${path} is missing from original/ or translated/`);
+    }
+    const originalSource = decodeCp1252(originalBytes);
+    const translatedEntries = parseEntries(format, decodeCp1252(translatedBytes));
+    const pair = pairEntries(parseEntries(format, originalSource), translatedEntries);
+    if (pair.error) throw new HttpError(422, `${path} cannot be reviewed: ${pair.error}`);
+    return { format, originalSource, translatedEntries, lines: pair.lines };
+  }
+
+  private async openSession(login: string): Promise<SessionRow | undefined> {
+    const [row] = await this.db.query<SessionRow>(`select * from review_sessions where login = $1 and status = 'open'`, [login]);
+    return row;
+  }
+
+  async getFile(login: string, path: string) {
+    const { format, lines } = await this.loadPair(await this.headSha(), path);
+    const states = await this.fileStates(login);
+    const session = await this.openSession(login);
+    let marked: string[] | null = null;
+    if (session) {
+      const [row] = await this.db.query<SessionFileRow>(`select texts from session_files where session_id = $1 and path = $2`, [session.id, path]);
+      if (row && row.texts.length === lines.length) marked = row.texts;
+    }
+    return { path, format, state: states.get(path) ?? "unreviewed", lines, marked, rule: this.rule };
+  }
+
+  private normalize(format: Format, text: string): string {
+    return format === "msg" ? normalizeMsgText(text) : text;
+  }
+
+  async mark(login: string, path: string, texts: unknown) {
+    const { format, lines } = await this.loadPair(await this.headSha(), path);
+    if (!Array.isArray(texts) || texts.length !== lines.length || texts.some((t) => typeof t !== "string")) {
+      throw new HttpError(400, `Expected ${lines.length} translated lines`);
+    }
+    if ((await this.fileStates(login)).get(path) === "pending") {
+      throw new HttpError(409, "This file is in a pull request that is not merged yet");
+    }
+    const clean = (texts as string[]).map((t) => this.normalize(format, t));
+    let warnings = 0;
+    for (const [i, line] of lines.entries()) {
+      const issues = checkLine(format, line.original, clean[i], this.rule);
+      const error = issues.find((x) => x.severity === "error");
+      if (error) throw new HttpError(422, `Line ${i + 1} ({${line.id}}): ${error.message}`);
+      if (issues.length) warnings++;
+    }
+    const changed = clean.filter((t, i) => t !== lines[i].translated).length;
+
+    let session = await this.openSession(login);
+    if (!session) {
+      [session] = await this.db.query<SessionRow>(`insert into review_sessions (login) values ($1) returning *`, [login]);
+    }
+    await this.db.query(
+      `insert into session_files (session_id, path, texts, lines_total, lines_changed, warnings)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (session_id, path) do update set texts = excluded.texts, lines_total = excluded.lines_total,
+         lines_changed = excluded.lines_changed, warnings = excluded.warnings, marked_at = now()`,
+      [session.id, path, JSON.stringify(clean), lines.length, changed, warnings],
+    );
+    return { path, linesChanged: changed, warnings };
+  }
+
+  async unmark(login: string, path: string) {
+    const session = await this.openSession(login);
+    if (session) await this.db.query(`delete from session_files where session_id = $1 and path = $2`, [session.id, path]);
+  }
+
+  async session(login: string) {
+    const session = await this.openSession(login);
+    if (!session) return { files: [] };
+    const files = await this.db.query<SessionFileRow>(
+      `select path, lines_total, lines_changed, warnings, marked_at from session_files where session_id = $1 order by marked_at`,
+      [session.id],
+    );
+    return { id: session.id, createdAt: session.created_at, files };
+  }
+
+  /**
+   * Rebuilds every marked file from its original as the template, commits them
+   * all on a new branch and opens one pull request.
+   */
+  async endReview(reviewer: Reviewer) {
+    const session = await this.openSession(reviewer.login);
+    const files = session
+      ? await this.db.query<SessionFileRow>(`select * from session_files where session_id = $1 order by path`, [session.id])
+      : [];
+    if (!session || !files.length) throw new HttpError(400, "No files marked as reviewed in this session");
+
+    const baseSha = await this.repo.headSha();
+    const out: { path: string; content: Uint8Array }[] = [];
+    for (const f of files) {
+      const { format, originalSource, translatedEntries, lines } = await this.loadPair(baseSha, f.path);
+      if (f.texts.length !== lines.length) throw new HttpError(409, `${f.path} changed since it was marked; review it again`);
+      // Unchanged lines keep their exact bytes from translated/, so the pull
+      // request diff shows only what the reviewer edited.
+      const texts = f.texts.map((t, i) => (t === lines[i].translated ? translatedEntries[i].raw : t));
+      const content = encodeCp1252(rebuild(format, originalSource, texts));
+
+      // Read the result back: same entries as the original, same texts as reviewed.
+      const check = pairEntries(parseEntries(format, originalSource), parseEntries(format, decodeCp1252(content)));
+      if (check.error || check.lines.some((l, i) => l.translated !== this.normalize(format, f.texts[i]))) {
+        throw new HttpError(500, `Rebuilt ${f.path} does not match the original format; nothing was submitted`);
+      }
+      out.push({ path: TRANSLATED_DIR + f.path, content });
+    }
+
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    const branch = `review/${reviewer.login}/${stamp}`;
+    const changed = files.reduce((n, f) => n + f.lines_changed, 0);
+    const title = `Review of ${files.length} file${files.length === 1 ? "" : "s"} by ${reviewer.login}`;
+    const body = [
+      `Reviewed in Ludovico by @${reviewer.login}: ${files.length} files, ${changed} lines changed.`,
+      "",
+      "| File | Lines | Changed | Lines with warnings |",
+      "| --- | --- | --- | --- |",
+      ...files.map((f) => `| \`${f.path}\` | ${f.lines_total} | ${f.lines_changed} | ${f.warnings} |`),
+      "",
+      `<!-- ludovico ${JSON.stringify({ session: session.id, files: files.map((f) => f.path) })} -->`,
+    ].join("\n");
+    const commitMessage = `${title}\n\n${files.map((f) => `- ${f.path}: ${f.lines_changed} lines changed`).join("\n")}`;
+
+    const pr = await this.repo.openReviewPullRequest({
+      branch,
+      baseSha,
+      title,
+      body,
+      commitMessage,
+      author: { name: reviewer.name, email: reviewer.email },
+      files: out,
+    });
+    await this.db.query(
+      `update review_sessions set status = 'submitted', branch = $2, pr_number = $3, pr_url = $4, submitted_at = now() where id = $1`,
+      [session.id, branch, pr.number, pr.url],
+    );
+    return { prNumber: pr.number, prUrl: pr.url, files: files.length };
+  }
+
+  /** Asks the repo about every open review pull request and records merges and closes. */
+  async sync(): Promise<void> {
+    this.lastSync = Date.now();
+    const submitted = await this.db.query<SessionRow>(`select * from review_sessions where status = 'submitted'`);
+    for (const s of submitted) {
+      const state = await this.repo.pullState(s.pr_number!);
+      if (state !== "open") {
+        await this.db.query(`update review_sessions set status = $2, resolved_at = now() where id = $1`, [s.id, state]);
+      }
+    }
+    if (submitted.length) this.head = undefined;
+  }
+
+  async syncIfStale(maxAgeMs = 60_000): Promise<void> {
+    if (Date.now() - this.lastSync > maxAgeMs) await this.sync();
+  }
+
+  async stats(login: string) {
+    await this.syncIfStale();
+    const files = await this.listFiles(login);
+    const count = (state: FileState) => files.filter((f) => f.state === state).length;
+    const sessions = await this.db.query<SessionRow & { files: number; lines_changed: number }>(
+      `select s.*, count(f.path)::int as files, coalesce(sum(f.lines_changed), 0)::int as lines_changed
+       from review_sessions s left join session_files f on f.session_id = s.id
+       where s.status <> 'open' group by s.id order by s.submitted_at desc limit 20`,
+    );
+    const folders = new Map<string, { folder: string; total: number; reviewed: number }>();
+    for (const f of files) {
+      const entry = folders.get(f.folder) ?? { folder: f.folder, total: 0, reviewed: 0 };
+      entry.total++;
+      if (f.state === "reviewed") entry.reviewed++;
+      folders.set(f.folder, entry);
+    }
+    return {
+      total: files.length,
+      translated: files.filter((f) => f.translated).length,
+      reviewed: count("reviewed"),
+      pending: count("pending"),
+      marked: count("marked"),
+      folders: [...folders.values()],
+      pullRequests: sessions.map((s) => ({
+        number: s.pr_number,
+        url: s.pr_url,
+        status: s.status,
+        files: s.files,
+        linesChanged: s.lines_changed,
+        submittedAt: s.submitted_at,
+      })),
+    };
+  }
+}
+
+export type { PairedLine };

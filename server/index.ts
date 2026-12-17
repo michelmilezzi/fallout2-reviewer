@@ -1,0 +1,26 @@
+import { fileURLToPath } from "node:url";
+import { createApp } from "./app.ts";
+import { loadConfig } from "./config.ts";
+import { openDb } from "./db.ts";
+import { GitHubRepo } from "./repo/github.ts";
+import { LocalGitRepo } from "./repo/local.ts";
+import { Reviews } from "./reviews.ts";
+
+const config = loadConfig();
+const db = await openDb(config.databaseUrl, config.pgliteDir);
+const repo =
+  config.content.kind === "local"
+    ? new LocalGitRepo(config.content.path, config.content.branch)
+    : new GitHubRepo(config.content.repo, config.content.branch, config.content.auth);
+const reviews = new Reviews(repo, db);
+
+const webDir = fileURLToPath(new URL("../dist", import.meta.url));
+createApp(config, reviews, webDir).listen(config.port, () => {
+  console.log(`Ludovico listening on ${config.baseUrl}`);
+});
+
+// Merged pull requests are picked up here (and whenever the dashboard loads),
+// so the app needs no webhook and survives sleeping on a free host.
+const sync = () => reviews.sync().catch((err) => console.error("sync failed:", err.message));
+sync();
+setInterval(sync, 60 * 60 * 1000).unref();

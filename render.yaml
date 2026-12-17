@@ -1,0 +1,34 @@
+# Render blueprint: one free web service. Postgres comes from Neon (free),
+# set DATABASE_URL by hand. Secrets marked sync: false are asked for in the
+# Render dashboard when the blueprint is applied.
+services:
+  - type: web
+    name: ludovico
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/me
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ALLOWED_LOGINS
+        value: michelmilezzi
+      - key: CONTENT_REPO
+        sync: false
+      - key: GITHUB_APP_ID
+        sync: false
+      - key: GITHUB_APP_INSTALLATION_ID
+        sync: false
+      - key: GITHUB_APP_PRIVATE_KEY
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: DATABASE_URL
+        sync: false
