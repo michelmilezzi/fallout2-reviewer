@@ -40,7 +40,15 @@ test/      parser, corpus and end-to-end tests
 
 ## Development
 
-Requires Node 24 or newer (TypeScript runs natively, no build step for the server).
+Requires **Node 22.18 or newer; Node 24 LTS recommended** (`.nvmrc` pins 24). The server runs its TypeScript files directly, which Node only does by default from 22.18, and the Vite build and `--env-file-if-exists` also need a recent Node. On Node 18 you get errors like `does not provide an export named 'styleText'` or `bad option: --env-file-if-exists`.
+
+```bash
+nvm install    # reads .nvmrc
+nvm use
+node -v        # v24.x
+```
+
+`.npmrc` sets `engine-strict`, so `npm install` stops with a clear message on an older Node.
 
 ```bash
 npm install

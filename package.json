@@ -5,7 +5,7 @@
   "description": "Translation review app: side by side review of translated game text files stored in a GitHub repo",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=22.18"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env server/index.ts",
