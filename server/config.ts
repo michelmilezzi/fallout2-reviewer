@@ -18,13 +18,14 @@ export interface Config {
   databaseUrl?: string;
   pgliteDir: string;
   content:
-    | { kind: "github"; repo: string; branch: string; auth: GitHubAuth }
-    | { kind: "local"; path: string; branch: string };
+    // branch undefined = the repo's default branch (GitHub) or checked-out branch (local)
+    | { kind: "github"; repo: string; branch?: string; auth: GitHubAuth }
+    | { kind: "local"; path: string; branch?: string };
 }
 
 export function loadConfig(env = process.env): Config {
   const production = env.NODE_ENV === "production";
-  const branch = env.CONTENT_BRANCH || "main";
+  const branch = env.CONTENT_BRANCH || undefined;
 
   let content: Config["content"];
   if (env.LOCAL_CONTENT_REPO) {

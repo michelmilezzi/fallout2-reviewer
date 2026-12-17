@@ -21,6 +21,14 @@ createApp(config, reviews, webDir).listen(config.port, () => {
 
 // Merged pull requests are picked up here (and whenever the dashboard loads),
 // so the app needs no webhook and survives sleeping on a free host.
+// Fail early with a readable message when the content repo is not usable.
+try {
+  await repo.headSha();
+} catch (err) {
+  console.error(`Content repo problem: ${(err as Error).message}`);
+  process.exit(1);
+}
+
 const sync = () => reviews.sync().catch((err) => console.error("sync failed:", err.message));
 sync();
 setInterval(sync, 60 * 60 * 1000).unref();

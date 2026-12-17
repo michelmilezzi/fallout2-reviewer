@@ -13,12 +13,14 @@ export class GitHubRepo implements RepoBackend {
   private trees = new Map<string, Map<string, string>>();
   private blobs = new Map<string, Uint8Array>();
 
-  private branch: string;
+  private configuredBranch?: string;
+  private resolved?: string;
   private auth: GitHubAuth;
 
-  constructor(fullName: string, branch: string, auth: GitHubAuth) {
+  /** Without `branch`, the repository's default branch is used. */
+  constructor(fullName: string, branch: string | undefined, auth: GitHubAuth) {
     [this.owner, this.repo] = fullName.split("/");
-    this.branch = branch;
+    this.configuredBranch = branch;
     this.auth = auth;
   }
 
@@ -35,10 +37,26 @@ export class GitHubRepo implements RepoBackend {
     return this.octokit;
   }
 
+  private async branch(): Promise<string> {
+    if (!this.resolved) {
+      const gh = await this.client();
+      this.resolved = this.configuredBranch ?? (await gh.rest.repos.get({ owner: this.owner, repo: this.repo })).data.default_branch;
+    }
+    return this.resolved;
+  }
+
   async headSha(): Promise<string> {
     const gh = await this.client();
-    const { data } = await gh.rest.git.getRef({ owner: this.owner, repo: this.repo, ref: `heads/${this.branch}` });
-    return data.object.sha;
+    const branch = await this.branch();
+    try {
+      const { data } = await gh.rest.git.getRef({ owner: this.owner, repo: this.repo, ref: `heads/${branch}` });
+      return data.object.sha;
+    } catch (err) {
+      if ((err as { status?: number }).status === 404) {
+        throw new Error(`Branch "${branch}" not found in ${this.owner}/${this.repo}. Push the content first, or fix CONTENT_BRANCH.`);
+      }
+      throw err;
+    }
   }
 
   private async tree(sha: string): Promise<Map<string, string>> {
@@ -93,7 +111,7 @@ export class GitHubRepo implements RepoBackend {
       author: { ...change.author, date: new Date().toISOString() },
     });
     await gh.rest.git.createRef({ owner, repo, ref: `refs/heads/${change.branch}`, sha: commit.data.sha });
-    const pr = await gh.rest.pulls.create({ owner, repo, head: change.branch, base: this.branch, title: change.title, body: change.body });
+    const pr = await gh.rest.pulls.create({ owner, repo, head: change.branch, base: await this.branch(), title: change.title, body: change.body });
     return { number: pr.data.number, url: pr.data.html_url };
   }
 

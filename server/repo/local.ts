@@ -25,11 +25,35 @@ const text = async (p: Promise<Buffer>) => (await p).toString("utf8").trim();
 
 export class LocalGitRepo implements RepoBackend {
   private dir: string;
-  private branch: string;
+  private configuredBranch?: string;
+  private resolved?: string;
 
-  constructor(dir: string, branch = "main") {
+  /** Without `branch`, the branch checked out in `dir` is the default branch. */
+  constructor(dir: string, branch?: string) {
     this.dir = dir;
-    this.branch = branch;
+    this.configuredBranch = branch;
+  }
+
+  private async branch(): Promise<string> {
+    if (this.resolved) return this.resolved;
+    try {
+      await git(this.dir, ["rev-parse", "--git-dir"]);
+    } catch {
+      throw new Error(`${this.dir} is not a git repository. Run git init there and commit original/ and translated/.`);
+    }
+    const branches = (await text(git(this.dir, ["for-each-ref", "--format=%(refname:short)", "refs/heads/"]))).split("\n").filter(Boolean);
+    if (!branches.length) {
+      throw new Error(`${this.dir} has no commits yet. Commit original/ and translated/ first.`);
+    }
+    const branch = this.configuredBranch ?? (await text(git(this.dir, ["symbolic-ref", "--short", "HEAD"]).catch(() => Buffer.from(""))));
+    if (!branches.includes(branch)) {
+      throw new Error(
+        `Branch "${branch}" not found in ${this.dir} (it has: ${branches.join(", ")}). ` +
+          (this.configuredBranch ? "Fix CONTENT_BRANCH, or remove it to use the checked-out branch." : "Check out a branch there, or set CONTENT_BRANCH."),
+      );
+    }
+    this.resolved = branch;
+    return branch;
   }
 
   private get prFile() {
@@ -44,8 +68,8 @@ export class LocalGitRepo implements RepoBackend {
     }
   }
 
-  headSha(): Promise<string> {
-    return text(git(this.dir, ["rev-parse", `refs/heads/${this.branch}`]));
+  async headSha(): Promise<string> {
+    return text(git(this.dir, ["rev-parse", `refs/heads/${await this.branch()}`]));
   }
 
   async listFiles(sha: string): Promise<string[]> {
@@ -98,7 +122,7 @@ export class LocalGitRepo implements RepoBackend {
       return "closed";
     }
     try {
-      await git(this.dir, ["merge-base", "--is-ancestor", tip, `refs/heads/${this.branch}`]);
+      await git(this.dir, ["merge-base", "--is-ancestor", tip, `refs/heads/${await this.branch()}`]);
       return "merged";
     } catch {
       return "open";
