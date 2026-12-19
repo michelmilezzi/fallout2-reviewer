@@ -10,6 +10,7 @@ import { decodeCp1252, encodeCp1252 } from "../shared/codec.ts";
 import { formatOf, normalizeMsgText, pairEntries, parseEntries, rebuild, type Format, type PairedLine } from "../shared/formats.ts";
 import type { Db } from "./db.ts";
 import type { RepoBackend } from "./repo/types.ts";
+import { Users, type Role } from "./users.ts";
 
 export const ORIGINAL_DIR = "original/";
 export const TRANSLATED_DIR = "translated/";
@@ -25,9 +26,34 @@ export interface FileSummary {
 }
 
 export interface Reviewer {
+  /** GitHub login, "g_<id>" for Google users, or "wanderer". */
   login: string;
   name: string;
   email: string;
+  role: Role;
+  provider: "github" | "google" | "dev" | "guest";
+}
+
+/** Caps for Contributors; Overseers have none. */
+export interface Limits {
+  openPullRequests: number;
+  filesPerPullRequest: number;
+}
+
+const NO_LIMITS: Limits = { openPullRequests: Infinity, filesPerPullRequest: Infinity };
+
+/**
+ * A display name that is safe in a public pull request and a git author line:
+ * no @mentions, links, markdown or angle brackets, one short line.
+ */
+export function publicName(name: string): string {
+  const clean = name
+    .replace(/[\u0000-\u001f\u007f\s]+/g, " ")
+    .replace(/[<>@`*_[\]()#|\\!~:/]/g, "")
+    .replace(/ +/g, " ")
+    .trim()
+    .slice(0, 60);
+  return clean || "Anonymous contributor";
 }
 
 export class HttpError extends Error {
@@ -68,11 +94,13 @@ export class Reviews {
   private repo: RepoBackend;
   private db: Db;
   private rule: LengthRule;
+  users: Users;
 
   constructor(repo: RepoBackend, db: Db, rule = DEFAULT_LENGTH_RULE) {
     this.repo = repo;
     this.db = db;
     this.rule = rule;
+    this.users = new Users(db);
   }
 
   /** Default branch head, cached for 30 seconds. */
@@ -156,7 +184,7 @@ export class Reviews {
     return format === "msg" ? normalizeMsgText(text) : text;
   }
 
-  async mark(login: string, path: string, texts: unknown) {
+  async mark(login: string, path: string, texts: unknown, limits: Limits = NO_LIMITS) {
     const { format, lines } = await this.loadPair(await this.headSha(), path);
     if (!Array.isArray(texts) || texts.length !== lines.length || texts.some((t) => typeof t !== "string")) {
       throw new HttpError(400, `Expected ${lines.length} translated lines`);
@@ -175,6 +203,15 @@ export class Reviews {
     const changed = clean.filter((t, i) => t !== lines[i].translated).length;
 
     let session = await this.openSession(login);
+    if (session && Number.isFinite(limits.filesPerPullRequest)) {
+      const [{ n }] = await this.db.query<{ n: number }>(
+        `select cast(count(*) as signed) as n from session_files where session_id = ? and path <> ?`,
+        [session.id, path],
+      );
+      if (n >= limits.filesPerPullRequest) {
+        throw new HttpError(409, `A pull request can hold at most ${limits.filesPerPullRequest} files. End this review first.`);
+      }
+    }
     if (!session) {
       const { insertId } = await this.db.execute(`insert into review_sessions (login) values (?)`, [login]);
       [session] = await this.db.query<SessionRow>(`select * from review_sessions where id = ?`, [insertId]);
@@ -210,12 +247,31 @@ export class Reviews {
    * Rebuilds every marked file from its original as the template, commits them
    * all on a new branch and opens one pull request.
    */
-  async endReview(reviewer: Reviewer) {
+  async endReview(reviewer: Reviewer, limits: Limits = NO_LIMITS) {
     const session = await this.openSession(reviewer.login);
     const files = session
       ? await this.db.query<SessionFileRow>(`select * from session_files where session_id = ? order by path`, [session.id])
       : [];
     if (!session || !files.length) throw new HttpError(400, "No files marked as reviewed in this session");
+    if (files.length > limits.filesPerPullRequest) {
+      throw new HttpError(409, `A pull request can hold at most ${limits.filesPerPullRequest} files. Remove some from this session first.`);
+    }
+    if (Number.isFinite(limits.openPullRequests)) {
+      const [{ n }] = await this.db.query<{ n: number }>(
+        `select cast(count(*) as signed) as n from review_sessions where login = ? and status = 'submitted'`,
+        [reviewer.login],
+      );
+      if (n >= limits.openPullRequests) {
+        throw new HttpError(
+          409,
+          limits.openPullRequests === 1
+            ? "You already have a pull request waiting for review. You can open another once it is merged or closed."
+            : `You already have ${n} pull requests waiting for review. You can open another once one is merged or closed.`,
+        );
+      }
+    }
+    const contributor = reviewer.role === "contributor";
+    const who = contributor ? publicName(reviewer.name) : reviewer.login;
 
     const baseSha = await this.repo.headSha();
     const out: { path: string; content: Uint8Array }[] = [];
@@ -238,9 +294,14 @@ export class Reviews {
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
     const branch = `review/${reviewer.login}/${stamp}`;
     const changed = files.reduce((n, f) => n + f.lines_changed, 0);
-    const title = `Review of ${files.length} file${files.length === 1 ? "" : "s"} by ${reviewer.login}`;
+    const plural = files.length === 1 ? "" : "s";
+    const title = contributor
+      ? `Suggestion by ${who}: ${files.length} file${plural}`
+      : `Review of ${files.length} file${plural} by ${reviewer.login}`;
     const body = [
-      `Reviewed in Ludovico by @${reviewer.login}: ${files.length} files, ${changed} lines changed.`,
+      contributor
+        ? `Suggested in Ludovico by ${who} (signed in with Google, Contributor \`${reviewer.login}\`): ${files.length} files, ${changed} lines changed. Merge to count these files as reviewed.`
+        : `Reviewed in Ludovico by @${reviewer.login}: ${files.length} files, ${changed} lines changed.`,
       "",
       "| File | Lines | Changed | Lines with warnings |",
       "| --- | --- | --- | --- |",
@@ -256,7 +317,7 @@ export class Reviews {
       title,
       body,
       commitMessage,
-      author: { name: reviewer.name, email: reviewer.email },
+      author: { name: contributor ? who : reviewer.name, email: reviewer.email },
       files: out,
     });
     await this.db.execute(

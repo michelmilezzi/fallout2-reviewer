@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type FileState, type FileSummary, type Session, type Stats } from "./api.ts";
+import { api, type FileState, type FileSummary, type Role, type Session, type Stats } from "./api.ts";
+import { draftPaths } from "./drafts.ts";
 import { EndReviewButton } from "./EndReview.tsx";
 import { navigate, reviewUrl } from "./router.ts";
 
@@ -10,7 +11,8 @@ const STATE_LABEL: Record<FileState, string> = {
   reviewed: "Reviewed",
 };
 
-export function Dashboard() {
+export function Dashboard({ role }: { role: Role }) {
+  const wanderer = role === "wanderer";
   const [stats, setStats] = useState<Stats | null>(null);
   const [files, setFiles] = useState<FileSummary[]>([]);
   const [session, setSession] = useState<Session>({ files: [] });
@@ -63,6 +65,8 @@ export function Dashboard() {
   if (!stats) return <main className="page"><p className="muted">Loading…</p></main>;
 
   const pct = stats.total ? (stats.reviewed / stats.total) * 100 : 0;
+  const marked = new Set(session.files.map((f) => f.path));
+  const drafts = draftPaths().filter((p) => !marked.has(p));
   return (
     <main className="page">
       <section className="cards">
@@ -81,14 +85,36 @@ export function Dashboard() {
         <div className="card">
           <div className="card-label">In open pull requests</div>
           <div className="big">{stats.pending}</div>
-          <button className="link" onClick={sync} disabled={syncing}>{syncing ? "Checking GitHub…" : "Check for merges"}</button>
+          {!wanderer && <button className="link" onClick={sync} disabled={syncing}>{syncing ? "Checking GitHub…" : "Check for merges"}</button>}
         </div>
-        <div className="card">
-          <div className="card-label">Marked in this session</div>
-          <div className="big">{session.files.length}</div>
-          <EndReviewButton markedCount={session.files.length} onDone={() => { load(); }} />
-        </div>
+        {wanderer ? (
+          <div className="card">
+            <div className="card-label">Drafts in this browser</div>
+            <div className="big">{drafts.length}</div>
+            <a href="/auth/google">Sign in with Google to submit</a>
+          </div>
+        ) : (
+          <div className="card">
+            <div className="card-label">Marked in this session</div>
+            <div className="big">{session.files.length}</div>
+            <EndReviewButton markedCount={session.files.length} onDone={() => { load(); }} />
+          </div>
+        )}
       </section>
+
+      {drafts.length > 0 && (
+        <section>
+          <h2>Drafts in this browser</h2>
+          <p className="muted">
+            {wanderer ? "Edits you kept on this device. Sign in with Google to mark them as reviewed and send them." : "Edits not marked as reviewed yet. Open a file to continue."}
+          </p>
+          <ul className="files">
+            {drafts.map((p) => (
+              <li key={p}><a href={reviewUrl(p)} onClick={(e) => { e.preventDefault(); navigate(reviewUrl(p)); }}>{p}</a></li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {session.files.length > 0 && (
         <section>

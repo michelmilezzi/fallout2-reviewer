@@ -7,6 +7,16 @@ Side by side review of game translations stored in a GitHub repository. First pr
 - **End review** rebuilds every marked file using the file in `original/` as the template (header, comments, ids, sound fields, line order, CRLF and cp1252 stay exactly as in the original; unchanged lines keep their bytes), commits them all on a new `review/<login>/<date>` branch and opens one pull request.
 - You merge on GitHub. A file counts as reviewed only once its pull request is merged.
 
+## Who can do what
+
+| Role | Signs in with | Can |
+| --- | --- | --- |
+| **Overseer** | GitHub, only logins in `ALLOWED_LOGINS` | Review, End review opens "Review of N files by <login>", merge on GitHub |
+| **Contributor** | Google (any verified account) | Review, End review opens "Suggestion by <name>: N files" through the GitHub App. No GitHub account needed. An Overseer merges it, and only then do the files count |
+| **Wanderer** | Nothing ("Continue as a Wanderer", `GUEST_MODE=on`) | Read every file and see progress. Edits are kept as drafts in the browser only. Signing in with Google later picks the drafts up |
+
+Limits for Contributors: one open pull request at a time (`CONTRIBUTOR_MAX_OPEN_PRS`, default 1) and up to 30 files per pull request (`CONTRIBUTOR_MAX_FILES`). Every client address is rate limited on sign-in and on saves. A Contributor's display name appears in their pull request (cleaned of @mentions, links and markdown). Their email is stored privately and never published: commits use `<login>@COMMIT_EMAIL_DOMAIN`. To ban someone, set `banned = 1` on their row in the `users` table (it takes effect within a minute, and they can no longer sign in). `/privacy` is the privacy page Google asks for.
+
 ## Content repository layout
 
 ```
@@ -77,6 +87,14 @@ With `LOCAL_CONTENT_REPO`, a local git repo stands in for GitHub: End review cre
 4. Install the app on the content repo only. The installation id is the number at the end of the installation's settings URL.
 
 A fine-grained personal access token (`GITHUB_TOKEN`) with the same two permissions on that one repo also works for writes, but sign-in still needs the app's (or an OAuth app's) client id and secret.
+
+## Setting up Google sign-in
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (for example "Ludovico").
+2. Open **Google Auth Platform**. Under **Branding**, set the app name, a support email, the home page (`https://<your app>/`), the privacy policy (`https://<your app>/privacy`) and the authorized domain (your top domain, such as `michelmilezzi.com`). Leave the logo empty: a logo makes Google review the branding first.
+3. Under **Audience**, choose **External** and **Publish app**. The app asks only for `openid email profile`, which needs no verification.
+4. Under **Clients**, create a client of type **Web application**. Authorized JavaScript origin: `https://<your app>`. Authorized redirect URIs: `https://<your app>/auth/google/callback`, plus `http://localhost:3000/auth/google/callback` for development.
+5. Put its client id and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Set `BASE_URL` to the public URL so the redirect URI never uses an internal host name.
 
 ## Database
 

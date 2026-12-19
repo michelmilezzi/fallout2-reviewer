@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkLine, visibleLength, type Issue } from "../../shared/checks.ts";
-import { api, type FileDetail } from "./api.ts";
+import { api, type FileDetail, type Role } from "./api.ts";
+import { clearDraft, loadDraft, saveDraft } from "./drafts.ts";
 import { EndReviewButton } from "./EndReview.tsx";
 import { navigate } from "./router.ts";
 
@@ -25,7 +26,8 @@ function AutoTextarea({ value, onChange, readOnly, invalid }: { value: string; o
   );
 }
 
-export function ReviewPage({ path }: { path: string }) {
+export function ReviewPage({ path, role }: { path: string; role: Role }) {
+  const wanderer = role === "wanderer";
   const name = path.split("/").pop()!;
   const [file, setFile] = useState<FileDetail | null>(null);
   const [texts, setTexts] = useState<string[]>([]);
@@ -39,9 +41,11 @@ export function ReviewPage({ path }: { path: string }) {
     document.title = name;
     api.file(path).then((f) => {
       setFile(f);
-      const start = f.marked ?? f.lines.map((l) => l.translated);
-      setTexts(start);
+      // Edits kept in this browser win: they are newer than what was marked.
+      const draft = f.state === "pending" ? null : loadDraft(path, f.lines.length);
+      setTexts(draft?.texts ?? f.marked ?? f.lines.map((l) => l.translated));
       setSaved(f.marked);
+      if (draft) setMessage({ kind: "ok", text: `Restored your draft from ${new Date(draft.savedAt).toLocaleString()}.` });
     }).catch((e) => setMessage({ kind: "error", text: e.message }));
     api.session().then((s) => setMarkedCount(s.files.length));
   }, [path]);
@@ -51,12 +55,14 @@ export function ReviewPage({ path }: { path: string }) {
     [file, texts],
   );
 
-  const dirty = file ? texts.some((t, i) => t !== (saved ?? file.lines.map((l) => l.translated))[i]) : false;
+  const baseline = file ? saved ?? file.lines.map((l) => l.translated) : [];
+  const dirty = file ? texts.some((t, i) => t !== baseline[i]) : false;
+  // Every edit is kept in this browser until the file is marked, so nothing is lost on leaving.
   useEffect(() => {
-    const guard = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
-    addEventListener("beforeunload", guard);
-    return () => removeEventListener("beforeunload", guard);
-  }, [dirty]);
+    if (!file || file.state === "pending") return;
+    if (dirty) saveDraft(path, texts);
+    else clearDraft(path);
+  }, [file, texts, dirty, path]);
 
   if (!file) {
     return <main className="page"><h1>{name}</h1>{message ? <p className={`notice ${message.kind}`}>{message.text}</p> : <p className="muted">Loading…</p>}</main>;
@@ -72,6 +78,7 @@ export function ReviewPage({ path }: { path: string }) {
     setMessage(null);
     try {
       const r = await api.mark(path, texts);
+      clearDraft(path);
       setSaved(texts);
       setFile({ ...file, state: "marked" });
       setMarkedCount((await api.session()).files.length);
@@ -83,9 +90,7 @@ export function ReviewPage({ path }: { path: string }) {
     }
   };
 
-  const back = () => {
-    if (!dirty || confirm("Leave without marking this file? Your edits will be lost.")) navigate("/");
-  };
+  const back = () => navigate("/");
 
   return (
     <main className="page review">
@@ -102,6 +107,13 @@ export function ReviewPage({ path }: { path: string }) {
           <label className="toggle">
             <input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} /> Only flagged lines
           </label>
+          {dirty && (
+            <button className="link small" onClick={() => setTexts(baseline)}>Discard my edits</button>
+          )}
+          {wanderer ? (
+            <span className="muted small">{dirty ? "Draft kept in this browser. " : ""}<a href="/auth/google">Sign in with Google to submit</a></span>
+          ) : (
+          <>
           <button
             className="button primary"
             onClick={mark}
@@ -121,6 +133,8 @@ export function ReviewPage({ path }: { path: string }) {
             }}
             onError={(text) => setMessage({ kind: "error", text })}
           />
+          </>
+          )}
         </div>
       </div>
       {message && (

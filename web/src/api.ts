@@ -3,9 +3,19 @@ import type { Format, PairedLine } from "../../shared/formats.ts";
 
 export type FileState = "unreviewed" | "marked" | "pending" | "reviewed";
 
+export type Role = "overseer" | "contributor" | "wanderer";
+
 export interface User {
   login: string;
   name: string;
+  role: Role;
+}
+
+/** Which sign-in buttons to show. */
+export interface SignInMethods {
+  github: boolean;
+  google: boolean;
+  wanderer: boolean;
 }
 
 export interface FileSummary {
@@ -55,7 +65,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 const enc = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
 export const api = {
-  me: () => request<{ user: User | null }>("GET", "/api/me"),
+  me: () => request<{ user: User | null; signIn: SignInMethods }>("GET", "/api/me"),
   logout: () => request<void>("POST", "/auth/logout"),
   files: () => request<FileSummary[]>("GET", "/api/files"),
   file: (path: string) => request<FileDetail>("GET", `/api/file/${enc(path)}`),

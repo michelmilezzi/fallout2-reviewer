@@ -126,3 +126,11 @@ table.list th { color: var(--muted); font-weight: 500; }
   .line .len { text-align: left; flex-direction: row; gap: 8px; }
   .review-head { position: static; }
 }
+
+.signin-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.signin-actions form { margin: 0; }
+.signin-note { color: var(--muted); font-size: 14px; margin: 16px auto 0; max-width: 30em; }
+.link.small, a.small { font-size: 14px; }
+.role { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); }
+.role.overseer { background: var(--ok-bg); color: var(--accent); border-color: transparent; }
+.role.contributor { background: var(--edited); color: var(--text); border-color: transparent; }

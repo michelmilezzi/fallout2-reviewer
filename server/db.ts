@@ -52,6 +52,21 @@ create table if not exists session_files (
   primary key (session_id, path),
   constraint session_files_session foreign key (session_id) references review_sessions (id) on delete cascade
 ) engine = InnoDB default charset = utf8mb4 collate = utf8mb4_bin;
+
+create table if not exists users (
+  id int not null auto_increment primary key,
+  provider varchar(16) not null,  -- github or google
+  provider_id varchar(255) not null,  -- GitHub user id, or Google's stable sub
+  login varchar(100) not null,  -- the key used in review_sessions.login and branch names
+  name varchar(255) not null,
+  email varchar(320) null,  -- private, never published
+  role varchar(16) not null,  -- overseer or contributor
+  banned tinyint(1) not null default 0,
+  created_at datetime(3) not null default current_timestamp(3),
+  last_seen_at datetime(3) not null default current_timestamp(3),
+  unique key users_provider (provider, provider_id),
+  unique key users_login (login)
+) engine = InnoDB default charset = utf8mb4 collate = utf8mb4_bin;
 `;
 
 export async function openDb(config: DbConfig): Promise<Db> {

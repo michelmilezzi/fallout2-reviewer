@@ -3,6 +3,13 @@ import type { DbConfig } from "./db.ts";
 import type { GitHubAuth } from "./repo/github.ts";
 import { normalizePrivateKey } from "./private-key.ts";
 
+const on = (value: string | undefined) => /^(1|true|yes|on)$/i.test(value ?? "");
+
+function positive(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
 function list(value: string | undefined): string[] {
   return (value ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 }
@@ -13,9 +20,18 @@ export interface Config {
   /** Public URL for the OAuth callback. Undefined: taken from each request (behind a proxy, X-Forwarded-Host/Proto). */
   baseUrl?: string;
   sessionSecret: string;
-  /** GitHub logins allowed to sign in. */
+  /** GitHub logins allowed to sign in. They are the Overseers: full reviewers who merge on GitHub. */
   allowedLogins: string[];
+  /** GitHub OAuth (Overseer sign-in). */
   oauth?: { clientId: string; clientSecret: string };
+  /** Google sign-in for Contributors. Undefined: off (no GOOGLE_CLIENT_ID, or GOOGLE_SIGNIN=off). */
+  google?: { clientId: string; clientSecret: string };
+  /** "Continue as a Wanderer": browse without signing in (GUEST_MODE=on). */
+  guestMode: boolean;
+  /** Caps for Contributors (Google users). Overseers have none. */
+  limits: { openPullRequests: number; filesPerPullRequest: number };
+  /** Domain of the noreply commit address of Contributors (<login>@<domain>). Their real email is never published. */
+  commitEmailDomain: string;
   /** Development only: sign in as this login without GitHub. */
   devLogin?: string;
   /** MySQL connection; undefined in development means a throwaway local MySQL. */
@@ -63,7 +79,7 @@ export function loadConfig(env = process.env): Config {
       database: env.DB_NAME,
       user: env.DB_USER,
       password: env.DB_PASSWORD ?? "",
-      ssl: /^(1|true|yes|on)$/i.test(env.DB_SSL ?? ""),
+      ssl: on(env.DB_SSL),
     };
   } else if (production) {
     throw new Error("Set DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD for the MySQL database");
@@ -77,6 +93,16 @@ export function loadConfig(env = process.env): Config {
     sessionSecret: sessionSecret || "development-only-secret-change-me",
     allowedLogins: list(env.ALLOWED_LOGINS),
     oauth: env.GITHUB_CLIENT_ID ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET ?? "" } : undefined,
+    google:
+      env.GOOGLE_CLIENT_ID && !/^(0|false|no|off)$/i.test(env.GOOGLE_SIGNIN ?? "")
+        ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET ?? "" }
+        : undefined,
+    guestMode: on(env.GUEST_MODE),
+    limits: {
+      openPullRequests: positive(env.CONTRIBUTOR_MAX_OPEN_PRS, 1),
+      filesPerPullRequest: positive(env.CONTRIBUTOR_MAX_FILES, 30),
+    },
+    commitEmailDomain: env.COMMIT_EMAIL_DOMAIN || "users.noreply.ludovico.invalid",
     devLogin: env.DEV_LOGIN || undefined,
     db,
     content,
