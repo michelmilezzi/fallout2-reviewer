@@ -79,7 +79,7 @@ A fine-grained personal access token (`GITHUB_TOKEN`) with the same two permissi
 
 ## Database
 
-The server needs a MySQL database, given as `DB_HOST`, `DB_PORT` (default 3306), `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Set `DB_SSL=true` when the server requires TLS. The tables are created on first start, so an empty database is enough. MySQL 5.7 or newer, MariaDB 10.5 or newer and TiDB all work.
+The server needs a MySQL database, given as `DB_HOST`, `DB_PORT` (default 3306), `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Set `DB_SSL=true` when the server requires TLS. Leave it unset for a managed MySQL that the host reaches over its own network without TLS (GoDaddy's app platform works this way): the app then lets MySQL 8's default login (`caching_sha2_password`) fetch the server's RSA key and send the password encrypted with it. The tables are created on first start, so an empty database is enough. MySQL 5.7 or newer, MariaDB 10.5 or newer and TiDB all work.
 
 - If your web hosting plan includes MySQL, use it: create a database and a user in the host's panel and copy the values. The database must accept connections from wherever the app runs (same host, or remote MySQL enabled for that address).
 - Otherwise, [TiDB Cloud Starter](https://www.pingcap.com/tidb-cloud/) is MySQL compatible and free with no end date (5 GiB, a monthly request quota, no sleeping). It needs `DB_SSL=true`.

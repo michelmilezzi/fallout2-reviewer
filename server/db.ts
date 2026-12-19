@@ -62,6 +62,11 @@ export async function openDb(config: DbConfig): Promise<Db> {
     user: config.user,
     password: config.password,
     ssl: config.ssl ? { minVersion: "TLSv1.2", rejectUnauthorized: true } : undefined,
+    // MySQL 8's default login (caching_sha2_password) sends the password
+    // encrypted with the server's RSA key when there is no TLS. mysql2 only
+    // fetches that key when allowed. Managed MySQL that is reached over the
+    // host's private network without TLS (like the GoDaddy platform) needs it.
+    allowPublicKeyRetrieval: !config.ssl,
     connectionLimit: 3,
     charset: "utf8mb4_bin",
     // Store and read every datetime as UTC, whatever the server's time zone.
