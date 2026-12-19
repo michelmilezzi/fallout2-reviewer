@@ -140,3 +140,8 @@ table.list th { color: var(--muted); font-weight: 500; }
 .site-footer p { margin: 0 auto 6px; max-width: 46em; }
 .site-footer .footer-title { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; }
 .site-footer .footer-links { margin-top: 10px; }
+
+/* Analytics consent (ConsentBanner.tsx) */
+.consent { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 10; max-width: 640px; margin: 0 auto; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 14px 18px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15); font-size: 14px; }
+.consent p { margin: 0; flex: 1 1 280px; }
+.consent-actions { display: flex; gap: 8px; }

@@ -34,6 +34,8 @@ export interface Config {
   commitEmailDomain: string;
   /** Development only: sign in as this login without GitHub. */
   devLogin?: string;
+  /** Google Analytics 4 measurement id (G-XXXXXXX). Undefined: no analytics at all. */
+  gaMeasurementId?: string;
   /** MySQL connection; undefined in development means a throwaway local MySQL. */
   db?: DbConfig;
   content:
@@ -85,6 +87,12 @@ export function loadConfig(env = process.env): Config {
     throw new Error("Set DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD for the MySQL database");
   }
 
+  let gaMeasurementId: string | undefined = env.GA_MEASUREMENT_ID?.trim().toUpperCase() || undefined;
+  if (gaMeasurementId && !/^G-[A-Z0-9]{4,20}$/.test(gaMeasurementId)) {
+    console.warn(`GA_MEASUREMENT_ID "${gaMeasurementId}" is not a GA4 id like G-ABC123XYZ; analytics stays off`);
+    gaMeasurementId = undefined;
+  }
+
   const port = Number(env.PORT) || 3000;
   return {
     port,
@@ -104,6 +112,7 @@ export function loadConfig(env = process.env): Config {
     },
     commitEmailDomain: env.COMMIT_EMAIL_DOMAIN || "users.noreply.ludovico.invalid",
     devLogin: env.DEV_LOGIN || undefined,
+    gaMeasurementId,
     db,
     content,
   };

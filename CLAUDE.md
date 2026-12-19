@@ -89,6 +89,10 @@ Game files are **cp1252 with CRLF**. Never read or write them as UTF-8.
 
 Provider tokens are used once and dropped. The session is an HMAC-signed cookie with login, name, noreply email, role and provider; cookies without a role are rejected (sign in again). Write routes go through `requireMember` (not a Wanderer, Contributors not `banned`, cached 60 s). `users.login` is the key in `review_sessions.login` and branch names: the GitHub login, or `g_<id>` for Google users (`_` cannot occur in GitHub logins). Contributors get `config.limits` (open PRs, files per PR) in `Reviews.mark`/`endReview`, their PR title is "Suggestion by <publicName>", and their commit email is `<login>@COMMIT_EMAIL_DOMAIN`. `server/rate-limit.ts` is an in-memory per-IP limit on `/auth` and `/api`. `/privacy` (`server/privacy.ts`) is the page Google's branding setup links to.
 
+### SEO and analytics
+
+`server/seo.ts`: only `/` (sign-in page) and `/privacy` are public. The SPA fallback in `server/app.ts` serves `dist/index.html` through `renderIndex()`, which adds canonical, Open Graph and Twitter tags (image `web/public/og-image.png`, 1200x630) on public paths and `noindex` (meta and `X-Robots-Tag`) everywhere else, `/api` and `/auth` included. `/robots.txt` and `/sitemap.xml` are generated from `publicOrigin()`, so set `BASE_URL` in production. `GA_MEASUREMENT_ID` (G-...) adds `<meta name="ga-measurement-id">`; `web/src/analytics.ts` loads gtag.js only after the visitor allows it on `ConsentBanner` (choice in `localStorage` key `ludovico.analytics`, which `/privacy` can clear). Without the variable there is no banner and no analytics text on `/privacy`.
+
 ### API
 
 Routes in `server/app.ts`; everything under `/api` except `/api/me` requires a session. File paths are relative to `original/`/`translated/` and passed as the URL tail (`/api/file/dialog/ACBrahmn.msg`). In production the server also serves `dist/` with an SPA fallback, so run `npm run build` before `npm run dev` if you want the UI on :3000.

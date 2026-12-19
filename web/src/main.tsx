@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, type SignInMethods, type User } from "./api.ts";
+import { ConsentBanner } from "./ConsentBanner.tsx";
 import { Dashboard } from "./Dashboard.tsx";
 import { Footer } from "./Footer.tsx";
 import { ReviewPage } from "./ReviewPage.tsx";
@@ -25,7 +26,7 @@ function App() {
 
   if (user === undefined) return null;
   if (user === null) {
-    document.title = "Mr. Handy";
+    document.title = "Mr. Handy · Fallout 2 pt-BR translation review";
     return (
       <>
         <main className="signin">
@@ -57,6 +58,7 @@ function App() {
           <p className="signin-note"><a href="/privacy">Privacy</a></p>
         </main>
         <Footer />
+        <ConsentBanner />
       </>
     );
   }
@@ -83,6 +85,7 @@ function App() {
       </header>
       {reviewing ? <ReviewPage key={reviewing} path={reviewing} role={user.role} /> : <Dashboard role={user.role} />}
       <Footer />
+      <ConsentBanner />
     </>
   );
 }
