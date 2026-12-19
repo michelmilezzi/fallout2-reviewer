@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { currentUser, mountAuth, publicOrigin, requireMember, requireUser, signInMethods } from "./auth.ts";
 import type { Config } from "./config.ts";
+import type { DownloadCounter } from "./downloads.ts";
 import { privacyPage } from "./privacy.ts";
 import { rateLimit } from "./rate-limit.ts";
 import { isPublicPath as isPublic, renderIndex, robotsTxt, sitemapXml } from "./seo.ts";
@@ -11,7 +12,7 @@ import { HttpError, type Reviewer, type Reviews } from "./reviews.ts";
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 const wrap = (fn: Handler) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
 
-export function createApp(config: Config, reviews: Reviews, webDir?: string) {
+export function createApp(config: Config, reviews: Reviews, webDir?: string, downloads?: DownloadCounter) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -36,6 +37,8 @@ export function createApp(config: Config, reviews: Reviews, webDir?: string) {
     const user = currentUser(config, req);
     res.json({ user: user ? { login: user.login, name: user.name, role: user.role } : null, signIn: signInMethods(config) });
   });
+  // Public: release download counts from GitHub (null when the content repo is local).
+  router.get("/api/downloads", wrap(async (_req, res) => res.json(downloads ? await downloads.get() : null)));
   router.get("/privacy", (req, res) => res.type("html").send(privacyPage(config, publicOrigin(config, req))));
 
   const api = express.Router();

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type FileState, type FileSummary, type Role, type Session, type Stats } from "./api.ts";
+import { api, type Downloads, type FileState, type FileSummary, type Role, type Session, type Stats } from "./api.ts";
 import { draftPaths } from "./drafts.ts";
 import { EndReviewButton } from "./EndReview.tsx";
 import { navigate, reviewUrl } from "./router.ts";
@@ -21,6 +21,7 @@ export function Dashboard({ role }: { role: Role }) {
   const [state, setState] = useState<FileState | "">("");
   const [error, setError] = useState("");
   const [syncing, setSyncing] = useState(false);
+  const [downloads, setDownloads] = useState<Downloads | null>(null);
 
   const load = () =>
     Promise.all([api.stats(), api.files(), api.session()])
@@ -34,6 +35,8 @@ export function Dashboard({ role }: { role: Role }) {
   useEffect(() => {
     document.title = "Mr. Handy";
     load();
+    // Separate from load(): a GitHub hiccup here must not break the dashboard.
+    api.downloads().then(setDownloads).catch(() => setDownloads(null));
   }, []);
 
   const folders = useMemo(() => [...new Set(files.map((f) => f.folder))].sort(), [files]);
@@ -87,6 +90,17 @@ export function Dashboard({ role }: { role: Role }) {
           <div className="big">{stats.pending}</div>
           {!wanderer && <button className="link" onClick={sync} disabled={syncing}>{syncing ? "Checking GitHub…" : "Check for merges"}</button>}
         </div>
+        {downloads && (
+          <div className="card">
+            <div className="card-label">Downloads</div>
+            <div className="big">{downloads.total.toLocaleString()}</div>
+            {downloads.latest && (
+              <a href={downloads.latest.url} target="_blank" rel="noreferrer">
+                {downloads.latest.tag}: {downloads.latest.downloads.toLocaleString()}
+              </a>
+            )}
+          </div>
+        )}
         {wanderer ? (
           <div className="card">
             <div className="card-label">Drafts in this browser</div>

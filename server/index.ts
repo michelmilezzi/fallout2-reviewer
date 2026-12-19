@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { openDb, startEphemeralMysql } from "./db.ts";
+import { DownloadCounter } from "./downloads.ts";
 import { GitHubRepo } from "./repo/github.ts";
 import { LocalGitRepo } from "./repo/local.ts";
 import { Reviews } from "./reviews.ts";
@@ -21,7 +22,8 @@ const repo =
 const reviews = new Reviews(repo, db);
 
 const webDir = fileURLToPath(new URL("../dist", import.meta.url));
-createApp(config, reviews, webDir).listen(config.port, () => {
+const downloads = repo instanceof GitHubRepo ? new DownloadCounter(() => repo.releases()) : undefined;
+createApp(config, reviews, webDir, downloads).listen(config.port, () => {
   console.log(`Ludovico listening on port ${config.port}${config.baseUrl ? `, public URL ${config.baseUrl}` : ""}`);
 });
 

@@ -50,6 +50,12 @@ export interface Stats {
   pullRequests: { number: number; url: string; status: string; files: number; linesChanged: number; submittedAt: string }[];
 }
 
+export interface Downloads {
+  total: number;
+  releases: number;
+  latest: { tag: string; url: string; downloads: number; publishedAt: string } | null;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -75,4 +81,5 @@ export const api = {
   endReview: () => request<{ prNumber: number; prUrl: string; files: number }>("POST", "/api/session/end"),
   stats: () => request<Stats>("GET", "/api/stats"),
   sync: () => request<Stats>("POST", "/api/sync"),
+  downloads: () => request<Downloads | null>("GET", "/api/downloads"),
 };

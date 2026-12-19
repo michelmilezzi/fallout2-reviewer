@@ -1,5 +1,5 @@
 import { App, Octokit } from "octokit";
-import type { DirectCommit, PullRequestInfo, PullState, RepoBackend, ReviewChange } from "./types.ts";
+import type { DirectCommit, PullRequestInfo, PullState, Release, RepoBackend, ReviewChange } from "./types.ts";
 
 export type GitHubAuth =
   | { kind: "app"; appId: string; privateKey: string; installationId: number }
@@ -141,5 +141,18 @@ export class GitHubRepo implements RepoBackend {
     const { data } = await gh.rest.pulls.get({ owner: this.owner, repo: this.repo, pull_number: number });
     if (data.merged) return "merged";
     return data.state === "closed" ? "closed" : "open";
+  }
+
+  async releases(): Promise<Release[]> {
+    const gh = await this.client();
+    const list = await gh.paginate(gh.rest.repos.listReleases, { owner: this.owner, repo: this.repo, per_page: 100 });
+    return list.map((r) => ({
+      tag: r.tag_name,
+      url: r.html_url,
+      draft: r.draft,
+      prerelease: r.prerelease,
+      publishedAt: r.published_at ?? r.created_at,
+      assets: r.assets.map((a) => ({ name: a.name, downloads: a.download_count })),
+    }));
   }
 }

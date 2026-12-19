@@ -25,6 +25,15 @@ export interface DirectCommit {
   files: { path: string; content: Uint8Array }[];
 }
 
+export interface Release {
+  tag: string;
+  url: string;
+  draft: boolean;
+  prerelease: boolean;
+  publishedAt: string;
+  assets: { name: string; downloads: number }[];
+}
+
 export interface RepoBackend {
   /** Commit sha of the default branch. */
   headSha(): Promise<string>;
@@ -40,4 +49,6 @@ export interface RepoBackend {
    * (nothing is changed then; read it again and retry).
    */
   commitToDefaultBranch(change: DirectCommit): Promise<string | null>;
+  /** Published releases with per-asset download counts. Only GitHub has these. */
+  releases?(): Promise<Release[]>;
 }
