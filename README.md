@@ -36,7 +36,7 @@ test/      parser, corpus and end-to-end tests
 - Lines are paired by position, not by id: several game files reuse the same id for different lines. A file whose ids differ between original and translation is refused.
 - Writes go through the GitHub Git Data API as raw blobs, so the encoding survives.
 - Merged or closed pull requests are picked up by asking GitHub on startup, every hour and when the dashboard loads (at most once a minute). No webhook is needed, which suits a free host that sleeps.
-- Review state lives in Postgres (two tables). Content stays in git.
+- Review state lives in MySQL (two tables, created on startup). Content stays in git.
 
 ## Development
 
@@ -60,6 +60,8 @@ npm test               # LUDOVICO_CORPUS=/path/to/content-repo also checks every
 npm run typecheck
 ```
 
+Without `DB_HOST`, `npm run dev` and `npm test` start a throwaway MySQL through [mysql-memory-server](https://www.npmjs.com/package/mysql-memory-server): it uses a MySQL installed on your machine, or downloads one from cdn.mysql.com on first use. Review sessions are lost when the dev server stops; point `DB_*` at a real MySQL to keep them.
+
 With `LOCAL_CONTENT_REPO`, a local git repo stands in for GitHub: End review creates a branch there, and `git merge` of that branch counts as merging the pull request.
 
 ## Setting up GitHub
@@ -75,10 +77,16 @@ With `LOCAL_CONTENT_REPO`, a local git repo stands in for GitHub: End review cre
 
 A fine-grained personal access token (`GITHUB_TOKEN`) with the same two permissions on that one repo also works for writes, but sign-in still needs the app's (or an OAuth app's) client id and secret.
 
-## Hosting for free: Render + Neon
+## Database
 
-1. Create a free Postgres database on [Neon](https://neon.tech) and copy its connection string.
-2. On [Render](https://render.com), create a Blueprint from this repo (`render.yaml`) and fill in the secrets it asks for (`DATABASE_URL`, the GitHub App values, `CONTENT_REPO`).
-3. Set the GitHub App's callback URL to `https://<service>.onrender.com/auth/callback`.
+The server needs a MySQL database, given as `DB_HOST`, `DB_PORT` (default 3306), `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Set `DB_SSL=true` when the server requires TLS. The tables are created on first start, so an empty database is enough. MySQL 5.7 or newer, MariaDB 10.5 or newer and TiDB all work.
 
-The free web service sleeps after a period without traffic and takes a little while to wake up on the next visit. Nothing is lost while it sleeps: review sessions are in Neon and merges are picked up on the next start.
+- If your web hosting plan includes MySQL, use it: create a database and a user in the host's panel and copy the values. The database must accept connections from wherever the app runs (same host, or remote MySQL enabled for that address).
+- Otherwise, [TiDB Cloud Starter](https://www.pingcap.com/tidb-cloud/) is MySQL compatible and free with no end date (5 GiB, a monthly request quota, no sleeping). It needs `DB_SSL=true`.
+
+## Hosting for free: Render
+
+1. On [Render](https://render.com), create a Blueprint from this repo (`render.yaml`) and fill in the secrets it asks for (the `DB_*` values, the GitHub App values, `CONTENT_REPO`).
+2. Set the GitHub App's callback URL to `https://<service>.onrender.com/auth/callback` (or your own domain).
+
+The free web service sleeps after a period without traffic and takes a little while to wake up on the next visit. Nothing is lost while it sleeps: review sessions are in MySQL and merges are picked up on the next start.

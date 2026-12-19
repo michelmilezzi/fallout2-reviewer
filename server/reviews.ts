@@ -86,7 +86,7 @@ export class Reviews {
   private async fileStates(login: string): Promise<Map<string, FileState>> {
     const rows = await this.db.query<{ path: string; status: string; login: string }>(
       `select f.path, s.status, s.login from session_files f join review_sessions s on s.id = f.session_id
-       where s.status in ('merged', 'submitted') or (s.status = 'open' and s.login = $1)`,
+       where s.status in ('merged', 'submitted') or (s.status = 'open' and s.login = ?)`,
       [login],
     );
     const rank: Record<FileState, number> = { unreviewed: 0, reviewed: 1, marked: 2, pending: 3 };
@@ -136,7 +136,7 @@ export class Reviews {
   }
 
   private async openSession(login: string): Promise<SessionRow | undefined> {
-    const [row] = await this.db.query<SessionRow>(`select * from review_sessions where login = $1 and status = 'open'`, [login]);
+    const [row] = await this.db.query<SessionRow>(`select * from review_sessions where login = ? and status = 'open'`, [login]);
     return row;
   }
 
@@ -146,7 +146,7 @@ export class Reviews {
     const session = await this.openSession(login);
     let marked: string[] | null = null;
     if (session) {
-      const [row] = await this.db.query<SessionFileRow>(`select texts from session_files where session_id = $1 and path = $2`, [session.id, path]);
+      const [row] = await this.db.query<SessionFileRow>(`select texts from session_files where session_id = ? and path = ?`, [session.id, path]);
       if (row && row.texts.length === lines.length) marked = row.texts;
     }
     return { path, format, state: states.get(path) ?? "unreviewed", lines, marked, rule: this.rule };
@@ -176,13 +176,16 @@ export class Reviews {
 
     let session = await this.openSession(login);
     if (!session) {
-      [session] = await this.db.query<SessionRow>(`insert into review_sessions (login) values ($1) returning *`, [login]);
+      const { insertId } = await this.db.execute(`insert into review_sessions (login) values (?)`, [login]);
+      [session] = await this.db.query<SessionRow>(`select * from review_sessions where id = ?`, [insertId]);
     }
-    await this.db.query(
+    // values() is deprecated in MySQL 8.0.20+ but still works, and unlike the
+    // row alias form it also runs on MariaDB, which many shared hosts use.
+    await this.db.execute(
       `insert into session_files (session_id, path, texts, lines_total, lines_changed, warnings)
-       values ($1, $2, $3, $4, $5, $6)
-       on conflict (session_id, path) do update set texts = excluded.texts, lines_total = excluded.lines_total,
-         lines_changed = excluded.lines_changed, warnings = excluded.warnings, marked_at = now()`,
+       values (?, ?, ?, ?, ?, ?)
+       on duplicate key update texts = values(texts), lines_total = values(lines_total),
+         lines_changed = values(lines_changed), warnings = values(warnings), marked_at = current_timestamp(3)`,
       [session.id, path, JSON.stringify(clean), lines.length, changed, warnings],
     );
     return { path, linesChanged: changed, warnings };
@@ -190,14 +193,14 @@ export class Reviews {
 
   async unmark(login: string, path: string) {
     const session = await this.openSession(login);
-    if (session) await this.db.query(`delete from session_files where session_id = $1 and path = $2`, [session.id, path]);
+    if (session) await this.db.execute(`delete from session_files where session_id = ? and path = ?`, [session.id, path]);
   }
 
   async session(login: string) {
     const session = await this.openSession(login);
     if (!session) return { files: [] };
     const files = await this.db.query<SessionFileRow>(
-      `select path, lines_total, lines_changed, warnings, marked_at from session_files where session_id = $1 order by marked_at`,
+      `select path, lines_total, lines_changed, warnings, marked_at from session_files where session_id = ? order by marked_at`,
       [session.id],
     );
     return { id: session.id, createdAt: session.created_at, files };
@@ -210,7 +213,7 @@ export class Reviews {
   async endReview(reviewer: Reviewer) {
     const session = await this.openSession(reviewer.login);
     const files = session
-      ? await this.db.query<SessionFileRow>(`select * from session_files where session_id = $1 order by path`, [session.id])
+      ? await this.db.query<SessionFileRow>(`select * from session_files where session_id = ? order by path`, [session.id])
       : [];
     if (!session || !files.length) throw new HttpError(400, "No files marked as reviewed in this session");
 
@@ -256,9 +259,9 @@ export class Reviews {
       author: { name: reviewer.name, email: reviewer.email },
       files: out,
     });
-    await this.db.query(
-      `update review_sessions set status = 'submitted', branch = $2, pr_number = $3, pr_url = $4, submitted_at = now() where id = $1`,
-      [session.id, branch, pr.number, pr.url],
+    await this.db.execute(
+      `update review_sessions set status = 'submitted', branch = ?, pr_number = ?, pr_url = ?, submitted_at = current_timestamp(3) where id = ?`,
+      [branch, pr.number, pr.url, session.id],
     );
     return { prNumber: pr.number, prUrl: pr.url, files: files.length };
   }
@@ -270,7 +273,7 @@ export class Reviews {
     for (const s of submitted) {
       const state = await this.repo.pullState(s.pr_number!);
       if (state !== "open") {
-        await this.db.query(`update review_sessions set status = $2, resolved_at = now() where id = $1`, [s.id, state]);
+        await this.db.execute(`update review_sessions set status = ?, resolved_at = current_timestamp(3) where id = ?`, [state, s.id]);
       }
     }
     if (submitted.length) this.head = undefined;
@@ -285,7 +288,7 @@ export class Reviews {
     const files = await this.listFiles(login);
     const count = (state: FileState) => files.filter((f) => f.state === state).length;
     const sessions = await this.db.query<SessionRow & { files: number; lines_changed: number }>(
-      `select s.*, count(f.path)::int as files, coalesce(sum(f.lines_changed), 0)::int as lines_changed
+      `select s.*, cast(count(f.path) as signed) as files, cast(coalesce(sum(f.lines_changed), 0) as signed) as lines_changed
        from review_sessions s left join session_files f on f.session_id = s.id
        where s.status <> 'open' group by s.id order by s.submitted_at desc limit 20`,
     );

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createApp } from "../server/app.ts";
 import { loadConfig } from "../server/config.ts";
-import { openDb, type Db } from "../server/db.ts";
+import { openDb, startEphemeralMysql, type Db } from "../server/db.ts";
 import { LocalGitRepo } from "../server/repo/local.ts";
 import { Reviews } from "../server/reviews.ts";
 import { encodeCp1252, decodeCp1252 } from "../shared/codec.ts";
@@ -20,6 +20,7 @@ const TRANSLATED_TXT = "1:Os tanques se foram.\r\n2:Os mutantes fogem.\r\n";
 
 let dir: string;
 let db: Db;
+let stopMysql: () => Promise<void>;
 let base: string;
 let server: ReturnType<ReturnType<typeof createApp>["listen"]>;
 let cookie = "";
@@ -54,7 +55,10 @@ before(async () => {
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "seed");
 
   const config = loadConfig({ LOCAL_CONTENT_REPO: dir, DEV_LOGIN: "michel" });
-  db = await openDb(undefined, "memory://");
+  // A throwaway MySQL server (an installed mysqld, or one downloaded on first run).
+  const mysql = await startEphemeralMysql();
+  stopMysql = mysql.stop;
+  db = await openDb(mysql.config);
   const app = createApp(config, new Reviews(new LocalGitRepo(dir), db));
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -63,6 +67,7 @@ before(async () => {
 after(async () => {
   server.close();
   await db.close();
+  await stopMysql();
 });
 
 test("API needs a signed-in user", async () => {

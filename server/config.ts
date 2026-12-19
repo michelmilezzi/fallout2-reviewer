@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { DbConfig } from "./db.ts";
 import type { GitHubAuth } from "./repo/github.ts";
 
 function list(value: string | undefined): string[] {
@@ -15,8 +16,8 @@ export interface Config {
   oauth?: { clientId: string; clientSecret: string };
   /** Development only: sign in as this login without GitHub. */
   devLogin?: string;
-  databaseUrl?: string;
-  pgliteDir: string;
+  /** MySQL connection; undefined in development means a throwaway local MySQL. */
+  db?: DbConfig;
   content:
     // branch undefined = the repo's default branch (GitHub) or checked-out branch (local)
     | { kind: "github"; repo: string; branch?: string; auth: GitHubAuth }
@@ -51,6 +52,21 @@ export function loadConfig(env = process.env): Config {
   if (production && sessionSecret.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters");
   if (production && env.DEV_LOGIN) throw new Error("DEV_LOGIN is not allowed in production");
 
+  let db: DbConfig | undefined;
+  if (env.DB_HOST) {
+    if (!env.DB_NAME || !env.DB_USER) throw new Error("Set DB_NAME and DB_USER (and DB_PASSWORD) along with DB_HOST");
+    db = {
+      host: env.DB_HOST,
+      port: Number(env.DB_PORT) || 3306,
+      database: env.DB_NAME,
+      user: env.DB_USER,
+      password: env.DB_PASSWORD ?? "",
+      ssl: /^(1|true|yes|on)$/i.test(env.DB_SSL ?? ""),
+    };
+  } else if (production) {
+    throw new Error("Set DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD for the MySQL database");
+  }
+
   const port = Number(env.PORT) || 3000;
   return {
     port,
@@ -60,8 +76,7 @@ export function loadConfig(env = process.env): Config {
     allowedLogins: list(env.ALLOWED_LOGINS),
     oauth: env.GITHUB_CLIENT_ID ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET ?? "" } : undefined,
     devLogin: env.DEV_LOGIN || undefined,
-    databaseUrl: env.DATABASE_URL || undefined,
-    pgliteDir: env.PGLITE_DIR || "./data/pglite",
+    db,
     content,
   };
 }

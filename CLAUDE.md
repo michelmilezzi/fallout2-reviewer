@@ -1,0 +1,87 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Ludovico: a translation review app (Node + Express API, React + Vite web app) for game text files stored in a separate content git repo with `original/` and `translated/` trees. First use is the Fallout 2 pt-BR translation (`.msg` dialog/game files, `.txt` cutscene subtitles). A reviewer edits translations side by side, marks files as reviewed, and **End review** turns the open session into one branch `review/<login>/<stamp>` plus one pull request. A file counts as reviewed only after that PR is merged.
+
+## Commands
+
+Node >= 22.18 is required (`.nvmrc` pins 24; `.npmrc` has `engine-strict`). There is no compile step for the server: Node runs the `.ts` files directly via type stripping.
+
+```bash
+npm install
+cp .env.example .env     # for local work set LOCAL_CONTENT_REPO and DEV_LOGIN (DB_* optional)
+npm run build            # vite build of web/ into dist/ (served by the API server)
+npm run dev              # API + built app on :3000, node --watch, loads .env
+npm run dev:web          # optional Vite dev server on :5173, proxies /api and /auth to :3000
+npm test                 # node --test "test/**/*.test.ts" (review-flow starts a throwaway MySQL)
+npm run typecheck        # tsc --noEmit (the only type check; Node itself does not type check)
+```
+
+Single test file / single test:
+
+```bash
+node --test test/formats.test.ts
+node --test --test-name-pattern="rebuilds .msg" test/formats.test.ts
+```
+
+`test/corpus.test.ts` is skipped unless `LUDOVICO_CORPUS=/path/to/content-repo` points at a folder with real `original/` and `translated/`; it checks every real file pairs and rebuilds byte for byte.
+
+`npm run seed-content -- <fallout2_ptbr dir> <new repo dir>` builds the content repo layout from the Python translator's folders (and adds a `.gitattributes` that disables line-ending conversion).
+
+## TypeScript constraints (Node type stripping)
+
+- Relative imports must include the `.ts`/`.tsx` extension (`allowImportingTsExtensions`).
+- `erasableSyntaxOnly` is on: no enums, namespaces, or constructor parameter properties. Classes declare fields and assign them in the constructor body.
+- `verbatimModuleSyntax`: type-only imports must use `import type` / `type` modifiers.
+
+## Architecture
+
+```
+shared/   format parsers, cp1252 codec, line checks; imported by both server and web
+server/   Express app, GitHub OAuth sign-in, review workflow, repo backends
+web/      React SPA (hand-rolled pushState router in web/src/router.ts, no router lib)
+test/     node:test suites; review-flow.test.ts drives the full HTTP API against a temp local git repo
+```
+
+### Byte-exact round trip is the core invariant
+
+Game files are **cp1252 with CRLF**. Never read or write them as UTF-8.
+
+- `shared/codec.ts` is a lossless cp1252 codec (undefined bytes 0x81/0x8D/0x8F/0x90/0x9D map to C1 code points so decode/encode always round trips).
+- `shared/formats.ts` parsers record the `start`/`end` offset of each entry's text span. `rebuild()` copies the **original** file as a template and swaps only those spans, so headers, comments, ids, sound fields, blank lines and line endings stay identical.
+- Lines are paired **by position, not by id** (game files reuse ids like `{000}`). `pairEntries` refuses a file whose entry count, ids or sound fields differ between original and translation (HTTP 422).
+- `.msg` text may contain internal line breaks; reviewers see them joined (`normalizeMsgText`). `.txt` files are either numbered `N:text` (if any line matches) or free text where each non-empty line is an entry.
+- At End review (`server/reviews.ts`), unchanged lines reuse their exact raw bytes from `translated/` so the PR diff only shows edits, and the rebuilt file is re-parsed and compared before anything is committed.
+
+### Checks
+
+`shared/checks.ts` `checkLine()` runs live in the browser and again on the server in `Reviews.mark()`. `error` severity (unencodable cp1252 chars, `{}` in `.msg`, line breaks in `.txt`, format codes like `%s` not matching) blocks marking; `warning` (length >10% and >=5 extra visible chars, stronger flag >30%, `[ ]` count, empty) only flags. Length uses `visibleLength` (whitespace runs count as one).
+
+### Review state
+
+- MySQL via `mysql2` with two tables (`review_sessions`, `session_files`), schema created on startup in `server/db.ts` (`create table if not exists`, no migration tool). Connection from `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, plus `DB_SSL=true` for TLS hosts; required when `NODE_ENV=production`. Without `DB_HOST` (dev) and in `test/review-flow.test.ts`, `startEphemeralMysql()` runs a throwaway server via the `mysql-memory-server` dev dependency (installed mysqld, else downloaded from cdn.mysql.com).
+- SQL uses `?` placeholders. `Db.query` returns rows, `Db.execute` returns `insertId`/`affectedRows` (MySQL has no `returning`). Keep SQL portable to MariaDB, which many shared hosts run: upserts use `on duplicate key update ... values(col)` rather than the 8.0.19+ row alias, and `json` columns are parsed in the pool's `typeCast` because MariaDB stores them as longtext. Connections run in UTC (`timezone: "Z"` and `set time_zone = '+00:00'`). Aggregates are wrapped in `cast(... as signed)` so mysql2 returns numbers, not decimal strings.
+- Session status: `open` (one per login, enforced by a unique key on the generated column `open_login`, which is the login while open and NULL otherwise, since MySQL has no partial indexes) -> `submitted` (PR opened) -> `merged` | `closed`. File states shown in the UI derive from this: `marked`, `pending`, `reviewed`, `unreviewed`.
+- No webhooks: `Reviews.sync()` polls PR state on startup, hourly, and from `/api/stats` at most once a minute (the free host sleeps).
+- Content itself is never stored in the DB except the reviewer's edited `texts` for marked files.
+
+### Repo backends (`server/repo/`)
+
+`RepoBackend` interface with two implementations selected in `server/config.ts`:
+- `GitHubRepo`: Octokit with a GitHub App installation (or `GITHUB_TOKEN`). Writes go through the Git Data API as base64 blobs so encoding survives. Trees and blobs are cached by sha.
+- `LocalGitRepo` (`LOCAL_CONTENT_REPO`): a local git repo for dev and tests. A "PR" is a branch recorded in `.git/ludovico-pulls.json`; it counts as merged once you `git merge` the branch into the default branch, closed if the branch is deleted.
+
+### Auth
+
+`server/auth.ts`: GitHub OAuth web flow; the GitHub token is used once to read the profile and dropped. The session is an HMAC-signed cookie. Only `ALLOWED_LOGINS` may sign in. `DEV_LOGIN` skips GitHub (refused when `NODE_ENV=production`).
+
+### API
+
+Routes in `server/app.ts`; everything under `/api` except `/api/me` requires a session. File paths are relative to `original/`/`translated/` and passed as the URL tail (`/api/file/dialog/ACBrahmn.msg`). In production the server also serves `dist/` with an SPA fallback, so run `npm run build` before `npm run dev` if you want the UI on :3000.
+
+## Deployment
+
+`render.yaml` is a Render blueprint (free web service, `npm ci --include=dev && npm run build`, then `npm start`; health check `/api/me`). MySQL is external (the hosting plan's MySQL, or TiDB Cloud Starter for $0) and set through the `DB_*` variables. GitHub App setup steps are in README.md.

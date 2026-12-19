@@ -1,13 +1,19 @@
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
-import { openDb } from "./db.ts";
+import { openDb, startEphemeralMysql } from "./db.ts";
 import { GitHubRepo } from "./repo/github.ts";
 import { LocalGitRepo } from "./repo/local.ts";
 import { Reviews } from "./reviews.ts";
 
 const config = loadConfig();
-const db = await openDb(config.databaseUrl, config.pgliteDir);
+let dbConfig = config.db;
+if (!dbConfig) {
+  // Development only (loadConfig refuses this in production): review state is lost on restart.
+  console.warn("DB_HOST is not set: starting a throwaway local MySQL. Review sessions are lost when the server stops.");
+  dbConfig = (await startEphemeralMysql()).config;
+}
+const db = await openDb(dbConfig);
 const repo =
   config.content.kind === "local"
     ? new LocalGitRepo(config.content.path, config.content.branch)

@@ -1,5 +1,5 @@
-# Render blueprint: one free web service. Postgres comes from Neon (free),
-# set DATABASE_URL by hand. Secrets marked sync: false are asked for in the
+# Render blueprint: one free web service. MySQL comes from elsewhere (your
+# hosting plan's MySQL, or TiDB Cloud Starter for free): set the DB_* values by hand. Secrets marked sync: false are asked for in the
 # Render dashboard when the blueprint is applied.
 services:
   - type: web
@@ -30,5 +30,15 @@ services:
         sync: false
       - key: GITHUB_CLIENT_SECRET
         sync: false
-      - key: DATABASE_URL
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_SSL
         sync: false
