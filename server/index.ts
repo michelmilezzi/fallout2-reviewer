@@ -22,7 +22,7 @@ const reviews = new Reviews(repo, db);
 
 const webDir = fileURLToPath(new URL("../dist", import.meta.url));
 createApp(config, reviews, webDir).listen(config.port, () => {
-  console.log(`Ludovico listening on ${config.baseUrl}`);
+  console.log(`Ludovico listening on port ${config.port}${config.baseUrl ? `, public URL ${config.baseUrl}` : ""}`);
 });
 
 // Merged pull requests are picked up here (and whenever the dashboard loads),

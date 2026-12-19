@@ -78,7 +78,7 @@ Game files are **cp1252 with CRLF**. Never read or write them as UTF-8.
 
 `server/private-key.ts` `normalizePrivateKey()` repairs `GITHUB_APP_PRIVATE_KEY` as pasted into secrets panels (literal `\n`, lost or space-joined line breaks, quotes, base64 of the whole .pem, bare base64 body, PKCS#1 or PKCS#8) and hands Octokit a PKCS#8 PEM; `loadConfig` calls it so a bad key fails at startup. Errors must never include key material.
 
-`server/auth.ts`: GitHub OAuth web flow; the GitHub token is used once to read the profile and dropped. The session is an HMAC-signed cookie. Only `ALLOWED_LOGINS` may sign in. `DEV_LOGIN` skips GitHub (refused when `NODE_ENV=production`).
+`server/auth.ts`: GitHub OAuth web flow; the callback is `publicOrigin()` + `/auth/callback`: `BASE_URL` if set, else the request's host and scheme (X-Forwarded-* via `trust proxy`, https forced in production for non-localhost) because PaaS proxies like GoDaddy Airo run the app on an internal port; the GitHub token is used once to read the profile and dropped. The session is an HMAC-signed cookie. Only `ALLOWED_LOGINS` may sign in. `DEV_LOGIN` skips GitHub (refused when `NODE_ENV=production`).
 
 ### API
 

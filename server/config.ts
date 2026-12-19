@@ -10,7 +10,8 @@ function list(value: string | undefined): string[] {
 export interface Config {
   port: number;
   production: boolean;
-  baseUrl: string;
+  /** Public URL for the OAuth callback. Undefined: taken from each request (behind a proxy, X-Forwarded-Host/Proto). */
+  baseUrl?: string;
   sessionSecret: string;
   /** GitHub logins allowed to sign in. */
   allowedLogins: string[];
@@ -72,7 +73,7 @@ export function loadConfig(env = process.env): Config {
   return {
     port,
     production,
-    baseUrl: env.BASE_URL || env.RENDER_EXTERNAL_URL || `http://localhost:${port}`,
+    baseUrl: (env.BASE_URL || env.RENDER_EXTERNAL_URL || "").replace(/\/+$/, "") || undefined,
     sessionSecret: sessionSecret || "development-only-secret-change-me",
     allowedLogins: list(env.ALLOWED_LOGINS),
     oauth: env.GITHUB_CLIENT_ID ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET ?? "" } : undefined,

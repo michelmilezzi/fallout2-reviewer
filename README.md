@@ -68,7 +68,7 @@ With `LOCAL_CONTENT_REPO`, a local git repo stands in for GitHub: End review cre
 
 1. Create the content repo (public) and push the seeded folder to it.
 2. Create a GitHub App under Settings > Developer settings > GitHub Apps:
-   - Homepage URL: the app's URL. Callback URL: `https://<your app>/auth/callback`.
+   - Homepage URL: the app's URL. Callback URL: `https://<your app>/auth/callback`, one per domain the app answers on (up to 10). The app sends `BASE_URL` + `/auth/callback`, or without `BASE_URL` the address the browser used.
    - Webhook: turn off ("Active" unchecked).
    - Repository permissions: Contents read and write, Pull requests read and write.
    - Where can it be installed: only on this account.

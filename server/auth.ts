@@ -57,13 +57,30 @@ function setCookie(config: Config, res: Response, name: string, value: string, m
   res.cookie(name, value, { httpOnly: true, sameSite: "lax", secure: config.production, maxAge: maxAgeMs, path: "/" });
 }
 
+/**
+ * The app's public origin: BASE_URL when set, otherwise the address the
+ * browser used, as the proxy in front of the app reports it
+ * (X-Forwarded-Proto and X-Forwarded-Host, trusted via "trust proxy").
+ * Hosts that answer on several domains then work on each of them. A wrong
+ * Host header cannot redirect anywhere useful: GitHub only accepts the
+ * callback URLs registered in the app.
+ */
+export function publicOrigin(config: Config, req: Request): string {
+  if (config.baseUrl) return config.baseUrl;
+  const host = req.host ?? `localhost:${config.port}`;
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+  // A production proxy that terminates TLS without saying so still serves https.
+  const proto = config.production && !local ? "https" : req.protocol;
+  return `${proto}://${host}`;
+}
+
 export function mountAuth(config: Config, router: Router) {
   const signIn = (res: Response, reviewer: Reviewer) => {
     setCookie(config, res, COOKIE, encodeSession(config.sessionSecret, reviewer), MAX_AGE_MS);
     res.redirect("/");
   };
 
-  router.get("/auth/login", (_req, res) => {
+  router.get("/auth/login", (req, res) => {
     if (config.devLogin) {
       return signIn(res, { login: config.devLogin, name: config.devLogin, email: `${config.devLogin}@users.noreply.github.com` });
     }
@@ -72,7 +89,7 @@ export function mountAuth(config: Config, router: Router) {
     setCookie(config, res, STATE_COOKIE, state, 10 * 60 * 1000);
     const url = new URL("https://github.com/login/oauth/authorize");
     url.searchParams.set("client_id", config.oauth.clientId);
-    url.searchParams.set("redirect_uri", `${config.baseUrl}/auth/callback`);
+    url.searchParams.set("redirect_uri", `${publicOrigin(config, req)}/auth/callback`);
     url.searchParams.set("state", state);
     res.redirect(url.toString());
   });
