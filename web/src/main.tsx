@@ -4,6 +4,10 @@ import { api, type User } from "./api.ts";
 import { Dashboard } from "./Dashboard.tsx";
 import { ReviewPage } from "./ReviewPage.tsx";
 import { navigate, usePath } from "./router.ts";
+import "@fontsource-variable/newsreader/opsz.css";
+import "@fontsource-variable/newsreader/opsz-italic.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import mrHandy from "./assets/mr-handy.webp";
 import "./styles.css";
 
 function App() {
@@ -16,11 +20,20 @@ function App() {
 
   if (user === undefined) return null;
   if (user === null) {
-    document.title = "Ludovico";
+    document.title = "Mr. Handy";
     return (
       <main className="signin">
-        <h1>Ludovico</h1>
-        <p>Side by side review of the Fallout 2 Portuguese translation.</p>
+        <img className="signin-robot" src={mrHandy} alt="Mister Handy robot" width={280} height={280} />
+        <h1 className="signin-name">Mr. Handy</h1>
+        <p className="kicker">A courtesy of RobCo Industries</p>
+        <p className="headline">
+          Speak the
+          <em>wasteland.</em>
+        </p>
+        <p className="lede">
+          Your trusty Mister Handy is standing by to translate wasteland lingo into Brazilian Portuguese. Type a phrase,
+          pick a direction, and let old world know-how do the rest. Gíria de radroach not included.
+        </p>
         <a className="button primary" href="/auth/login">Sign in with GitHub</a>
       </main>
     );
@@ -30,7 +43,7 @@ function App() {
   return (
     <>
       <header className="topbar">
-        <a href="/" className="brand" onClick={(e) => { e.preventDefault(); navigate("/"); }}>Ludovico</a>
+        <a href="/" className="brand" onClick={(e) => { e.preventDefault(); navigate("/"); }}>Mr. Handy</a>
         <span className="who">
           {user.login}
           <button className="link" onClick={() => api.logout().then(() => setUser(null))}>Sign out</button>

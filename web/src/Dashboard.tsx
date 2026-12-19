@@ -30,7 +30,7 @@ export function Dashboard() {
       .catch((e) => setError(e.message));
 
   useEffect(() => {
-    document.title = "Ludovico";
+    document.title = "Mr. Handy";
     load();
   }, []);
 
