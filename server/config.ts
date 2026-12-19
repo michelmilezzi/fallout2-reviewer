@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { DbConfig } from "./db.ts";
 import type { GitHubAuth } from "./repo/github.ts";
+import { normalizePrivateKey } from "./private-key.ts";
 
 function list(value: string | undefined): string[] {
   return (value ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -35,8 +36,8 @@ export function loadConfig(env = process.env): Config {
     let auth: GitHubAuth;
     if (env.GITHUB_APP_ID) {
       const privateKey = env.GITHUB_APP_PRIVATE_KEY_FILE
-        ? readFileSync(env.GITHUB_APP_PRIVATE_KEY_FILE, "utf8")
-        : (env.GITHUB_APP_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
+        ? normalizePrivateKey(readFileSync(env.GITHUB_APP_PRIVATE_KEY_FILE, "utf8"), "GITHUB_APP_PRIVATE_KEY_FILE")
+        : normalizePrivateKey(env.GITHUB_APP_PRIVATE_KEY ?? "");
       auth = { kind: "app", appId: env.GITHUB_APP_ID, privateKey, installationId: Number(env.GITHUB_APP_INSTALLATION_ID) };
     } else if (env.GITHUB_TOKEN) {
       auth = { kind: "token", token: env.GITHUB_TOKEN };

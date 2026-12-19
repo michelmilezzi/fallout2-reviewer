@@ -73,6 +73,7 @@ With `LOCAL_CONTENT_REPO`, a local git repo stands in for GitHub: End review cre
    - Repository permissions: Contents read and write, Pull requests read and write.
    - Where can it be installed: only on this account.
 3. On the app page: note the App ID and Client ID, generate a client secret and a private key.
+   Put the key in `GITHUB_APP_PRIVATE_KEY`. Secrets panels often mangle multi-line values, so the safest form is the whole `.pem` file base64 encoded on one line: `base64 -w0 key.pem` on Linux, `base64 -i key.pem` on macOS. The raw `.pem` also works, with real line breaks, `\n`, or line breaks lost; the server rebuilds the key and stops at startup with a clear message if it still cannot read it.
 4. Install the app on the content repo only. The installation id is the number at the end of the installation's settings URL.
 
 A fine-grained personal access token (`GITHUB_TOKEN`) with the same two permissions on that one repo also works for writes, but sign-in still needs the app's (or an OAuth app's) client id and secret.
