@@ -21,6 +21,9 @@ export function privacyPage(config: Config): string {
   h1 { font-size: 32px; margin: 0 0 16px; }
   h2 { font-size: 20px; margin: 28px 0 8px; }
   a { color: #2f6b3a; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid #dcd9cf; font: 13px/1.5 system-ui, sans-serif; color: #6b6a64; text-align: center; }
+  footer p { margin: 0 0 6px; }
+  @media (prefers-color-scheme: dark) { footer { border-color: #3a3c37; color: #a3a29b; } }
   @media (prefers-color-scheme: dark) { body { color: #e9e8e3; background: #171816; } a { color: #6fbf7b; } }
 </style>
 </head>
@@ -45,6 +48,11 @@ It asks for nothing else and cannot read your mail, files or contacts.</p>
 
 <h2>Removing your data</h2>
 <p>To have your account and stored edits deleted, ${contact}. Pull requests that were already submitted stay part of the public history of the translation.</p>
+<footer>
+<p>Copyright</p>
+<p>Fallout® 2 is a trademark of Bethesda Softworks LLC. All rights to the game belong to their owners. Fallout 2 was originally developed by Black Isle Studios and published by Interplay Entertainment. This is an unofficial fan translation project, not affiliated with or endorsed by Bethesda or Interplay.</p>
+<p>Get Fallout 2 on <a href="https://www.gog.com/en/game/fallout_2" target="_blank" rel="noopener">GOG</a> · <a href="https://store.steampowered.com/app/38410/Fallout_2_A_Post_Nuclear_Role_Playing_Game/" target="_blank" rel="noopener">Steam</a></p>
+</footer>
 </body>
 </html>
 `;
