@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PullRequestInfo, PullState, RepoBackend, ReviewChange } from "./types.ts";
+import type { DirectCommit, PullRequestInfo, PullState, RepoBackend, ReviewChange } from "./types.ts";
 
 function git(cwd: string, args: string[], opts: { env?: Record<string, string>; input?: Uint8Array } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -81,35 +81,61 @@ export class LocalGitRepo implements RepoBackend {
     return new Uint8Array(await git(this.dir, ["cat-file", "blob", `${sha}:${path}`]));
   }
 
-  async openReviewPullRequest(change: ReviewChange): Promise<PullRequestInfo> {
+  /** One commit on top of `baseSha` holding `files`, built in a temporary index; no ref or working tree is touched. */
+  private async commit(baseSha: string, files: { path: string; content: Uint8Array }[], message: string, author: { name: string; email: string }): Promise<string> {
     const tmp = await mkdtemp(join(tmpdir(), "ludovico-index-"));
     try {
       const env = { GIT_INDEX_FILE: join(tmp, "index") };
-      await git(this.dir, ["read-tree", change.baseSha], { env });
-      for (const f of change.files) {
+      await git(this.dir, ["read-tree", baseSha], { env });
+      for (const f of files) {
         const blob = await text(git(this.dir, ["hash-object", "-w", "--stdin"], { input: f.content }));
         await git(this.dir, ["update-index", "--add", "--cacheinfo", `100644,${blob},${f.path}`], { env });
       }
       const tree = await text(git(this.dir, ["write-tree"], { env }));
-      const commit = await text(
-        git(this.dir, ["commit-tree", tree, "-p", change.baseSha, "-m", change.commitMessage], {
+      return await text(
+        git(this.dir, ["commit-tree", tree, "-p", baseSha, "-m", message], {
           env: {
-            GIT_AUTHOR_NAME: change.author.name,
-            GIT_AUTHOR_EMAIL: change.author.email,
+            GIT_AUTHOR_NAME: author.name,
+            GIT_AUTHOR_EMAIL: author.email,
             GIT_COMMITTER_NAME: "Ludovico",
             GIT_COMMITTER_EMAIL: "ludovico@localhost",
           },
         }),
       );
-      await git(this.dir, ["update-ref", `refs/heads/${change.branch}`, commit]);
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }
+  }
+
+  async openReviewPullRequest(change: ReviewChange): Promise<PullRequestInfo> {
+    const commit = await this.commit(change.baseSha, change.files, change.commitMessage, change.author);
+    await git(this.dir, ["update-ref", `refs/heads/${change.branch}`, commit]);
     const pulls = await this.pulls();
     const number = pulls.length + 1;
     pulls.push({ number, branch: change.branch, title: change.title });
     await writeFile(this.prFile, JSON.stringify(pulls, null, 2));
     return { number, url: `local://${this.dir}#${change.branch}` };
+  }
+
+  async commitToDefaultBranch(change: DirectCommit): Promise<string | null> {
+    const branch = await this.branch();
+    const ref = `refs/heads/${branch}`;
+    if ((await this.headSha()) !== change.baseSha) return null;
+    const commit = await this.commit(change.baseSha, change.files, change.message, { name: "Ludovico", email: "ludovico@localhost" });
+    // When the branch is checked out, bring the index and working tree along
+    // (a two-tree merge: it refuses to overwrite local edits to these files).
+    const checkedOut = await text(git(this.dir, ["symbolic-ref", "-q", "HEAD"]).catch(() => Buffer.from("")));
+    const bare = (await text(git(this.dir, ["rev-parse", "--is-bare-repository"]))) === "true";
+    const moveWorktree = checkedOut === ref && !bare;
+    if (moveWorktree) await git(this.dir, ["read-tree", "-m", "-u", change.baseSha, commit]);
+    try {
+      // The old value makes this a compare-and-swap: it fails if the branch moved.
+      await git(this.dir, ["update-ref", ref, commit, change.baseSha]);
+    } catch {
+      if (moveWorktree) await git(this.dir, ["read-tree", "-m", "-u", commit, change.baseSha]).catch(() => {});
+      return null;
+    }
+    return commit;
   }
 
   async pullState(number: number): Promise<PullState> {

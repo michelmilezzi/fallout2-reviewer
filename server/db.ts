@@ -67,6 +67,12 @@ create table if not exists users (
   unique key users_provider (provider, provider_id),
   unique key users_login (login)
 ) engine = InnoDB default charset = utf8mb4 collate = utf8mb4_bin;
+
+create table if not exists credits (
+  session_id int not null primary key,  -- a merged review session whose reviewer goes in CREDITS.TXT
+  credited_at datetime(3) null,  -- NULL until the name is in the translated CREDITS.TXT
+  constraint credits_session foreign key (session_id) references review_sessions (id) on delete cascade
+) engine = InnoDB default charset = utf8mb4 collate = utf8mb4_bin;
 `;
 
 export async function openDb(config: DbConfig): Promise<Db> {

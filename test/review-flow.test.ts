@@ -17,6 +17,8 @@ const ORIGINAL_MSG = "# Brahmin\r\n{100}{}{You see a brahmin.}\r\n{101}{}{A two-
 const TRANSLATED_MSG = "# Brahmin\r\n{100}{}{Você vê um brahmin.}\r\n{101}{}{Uma vaca de\r\n  duas cabeças.}\r\n{000}{}{Muu.}\r\n";
 const ORIGINAL_TXT = "1:The Vats are gone.\r\n2:The mutants flee.\r\n";
 const TRANSLATED_TXT = "1:Os tanques se foram.\r\n2:Os mutantes fogem.\r\n";
+const ORIGINAL_CREDITS = "#PROGRAMMING\r\n\r\n@Lead Programmer\r\nJesse Reynolds\r\n\r\n@Thanks\r\nEnjoy...";
+const TRANSLATED_CREDITS = "#PROGRAMMING\r\n\r\n@Tradução (pt-br)\r\nMichel Luiz Milezzi\r\n\r\n@Lead Programmer\r\nJesse Reynolds\r\n\r\n@Thanks\r\nEnjoy...";
 
 let dir: string;
 let db: Db;
@@ -46,6 +48,8 @@ before(async () => {
     "original/cuts/NAR_1.TXT": ORIGINAL_TXT,
     "translated/cuts/NAR_1.TXT": TRANSLATED_TXT,
     "original/game/untranslated.msg": "{1}{}{Hi}\r\n",
+    "original/text/CREDITS.TXT": ORIGINAL_CREDITS,
+    "translated/text/CREDITS.TXT": TRANSLATED_CREDITS,
   })) {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), encodeCp1252(content));
@@ -88,6 +92,12 @@ test("lists files with translation status", async () => {
       ["game/untranslated.msg", false, "unreviewed"],
     ],
   );
+});
+
+test("CREDITS.TXT is left out of the line-by-line review", async () => {
+  assert.ok(!(await call("GET", "/api/files")).body.some((f: any) => /credits/i.test(f.path)));
+  assert.equal((await call("GET", "/api/file/text/CREDITS.TXT")).status, 400);
+  assert.equal((await call("POST", "/api/session/files/text/CREDITS.TXT", { texts: [] })).status, 400);
 });
 
 test("shows a file as paired lines", async () => {
@@ -141,6 +151,29 @@ test("files count as reviewed only after the pull request is merged", async () =
   assert.equal(stats.reviewed, 2);
   assert.equal(stats.pending, 0);
   assert.equal(stats.pullRequests[0].status, "merged");
+});
+
+const credits = () => decodeCp1252(execFileSync("git", ["show", "main:translated/text/CREDITS.TXT"], { cwd: dir }));
+
+test("a merged reviewer is credited in CREDITS.TXT, once", async () => {
+  // DEV_LOGIN has no users row, so the login is the name.
+  assert.equal(credits(), TRANSLATED_CREDITS.replace("Milezzi\r\n", "Milezzi\r\n\r\n@Revisão (pt-br)\r\nmichel\r\n"));
+  assert.equal(git("log", "-1", "--format=%an|%s", "main"), "Ludovico|Credit reviewer in CREDITS.TXT");
+  assert.equal(git("status", "--porcelain"), "", "the checked-out working tree follows the commit");
+  assert.equal(git("show", "main:original/text/CREDITS.TXT"), ORIGINAL_CREDITS, "original/ untouched");
+
+  // A later sync, or a reviewer already listed, adds nothing.
+  const head = git("rev-parse", "main");
+  await call("POST", "/api/sync");
+  assert.equal(git("rev-parse", "main"), head);
+
+  // A second reviewer with a real name goes under the same section, after the first.
+  await db.execute(`insert into users (provider, provider_id, login, name, email, role) values ('google', '42', 'g_42', 'Ana Sóuza <ana@example.com>', 'ana@example.com', 'contributor')`);
+  const { insertId } = await db.execute(`insert into review_sessions (login, status, pr_number, resolved_at) values ('g_42', 'merged', 99, current_timestamp(3))`);
+  await call("POST", "/api/sync");
+  assert.match(credits(), /@Revisão \(pt-br\)\r\nmichel\r\nAna Sóuza anaexample.com\r\n\r\n@Lead Programmer/);
+  assert.ok(!credits().includes("@example"), "no email in the file");
+  await db.execute(`delete from review_sessions where id = ?`, [insertId]);
 });
 
 test("a pull request closed without merging releases its files", async () => {

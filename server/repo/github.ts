@@ -1,5 +1,5 @@
 import { App, Octokit } from "octokit";
-import type { PullRequestInfo, PullState, RepoBackend, ReviewChange } from "./types.ts";
+import type { DirectCommit, PullRequestInfo, PullState, RepoBackend, ReviewChange } from "./types.ts";
 
 export type GitHubAuth =
   | { kind: "app"; appId: string; privateKey: string; installationId: number }
@@ -88,31 +88,52 @@ export class GitHubRepo implements RepoBackend {
     return bytes;
   }
 
-  async openReviewPullRequest(change: ReviewChange): Promise<PullRequestInfo> {
+  /** One commit on top of `baseSha` holding `files`; no ref is moved. Without `author` the app's bot account is the author. */
+  private async commit(baseSha: string, files: { path: string; content: Uint8Array }[], message: string, author?: { name: string; email: string }): Promise<string> {
     const gh = await this.client();
     const { owner, repo } = this;
 
     // Blobs are sent as base64 of the exact bytes so the cp1252 encoding and
     // CRLF line endings reach the repo untouched.
     const tree = await Promise.all(
-      change.files.map(async (f) => {
+      files.map(async (f) => {
         const { data } = await gh.rest.git.createBlob({ owner, repo, content: Buffer.from(f.content).toString("base64"), encoding: "base64" });
         return { path: f.path, mode: "100644" as const, type: "blob" as const, sha: data.sha };
       }),
     );
-    const base = await gh.rest.git.getCommit({ owner, repo, commit_sha: change.baseSha });
+    const base = await gh.rest.git.getCommit({ owner, repo, commit_sha: baseSha });
     const newTree = await gh.rest.git.createTree({ owner, repo, base_tree: base.data.tree.sha, tree });
     const commit = await gh.rest.git.createCommit({
       owner,
       repo,
-      message: change.commitMessage,
+      message,
       tree: newTree.data.sha,
-      parents: [change.baseSha],
-      author: { ...change.author, date: new Date().toISOString() },
+      parents: [baseSha],
+      ...(author ? { author: { ...author, date: new Date().toISOString() } } : {}),
     });
-    await gh.rest.git.createRef({ owner, repo, ref: `refs/heads/${change.branch}`, sha: commit.data.sha });
+    return commit.data.sha;
+  }
+
+  async openReviewPullRequest(change: ReviewChange): Promise<PullRequestInfo> {
+    const gh = await this.client();
+    const { owner, repo } = this;
+    const sha = await this.commit(change.baseSha, change.files, change.commitMessage, change.author);
+    await gh.rest.git.createRef({ owner, repo, ref: `refs/heads/${change.branch}`, sha });
     const pr = await gh.rest.pulls.create({ owner, repo, head: change.branch, base: await this.branch(), title: change.title, body: change.body });
     return { number: pr.data.number, url: pr.data.html_url };
+  }
+
+  async commitToDefaultBranch(change: DirectCommit): Promise<string | null> {
+    const gh = await this.client();
+    const sha = await this.commit(change.baseSha, change.files, change.message);
+    try {
+      // force: false makes GitHub refuse anything but a fast-forward of the current head.
+      await gh.rest.git.updateRef({ owner: this.owner, repo: this.repo, ref: `heads/${await this.branch()}`, sha, force: false });
+    } catch (err) {
+      if ((err as { status?: number }).status === 422 && /fast.forward/i.test((err as Error).message)) return null;
+      throw err;
+    }
+    return sha;
   }
 
   async pullState(number: number): Promise<PullState> {

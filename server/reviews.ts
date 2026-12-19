@@ -3,13 +3,15 @@
 // into one pull request at End review.
 //
 // A file counts as reviewed only once its pull request is merged; sync()
-// learns that by asking the repo, so no webhook is needed.
+// learns that by asking the repo, so no webhook is needed. Merged reviewers
+// are then credited in the translated CREDITS.TXT (see credits.ts).
 
 import { checkLine, DEFAULT_LENGTH_RULE, type LengthRule } from "../shared/checks.ts";
 import { decodeCp1252, encodeCp1252 } from "../shared/codec.ts";
 import { formatOf, normalizeMsgText, pairEntries, parseEntries, rebuild, type Format, type PairedLine } from "../shared/formats.ts";
 import type { Db } from "./db.ts";
 import type { RepoBackend } from "./repo/types.ts";
+import { addReviewerCredits, creditName, isCreditsFile } from "./credits.ts";
 import { Users, type Role } from "./users.ts";
 
 export const ORIGINAL_DIR = "original/";
@@ -90,6 +92,7 @@ interface SessionFileRow {
 export class Reviews {
   private head?: { sha: string; at: number };
   private lastSync = 0;
+  private crediting?: Promise<void>;
 
   private repo: RepoBackend;
   private db: Db;
@@ -132,7 +135,7 @@ export class Reviews {
     const translated = new Set(all.filter((p) => p.startsWith(TRANSLATED_DIR)).map((p) => p.slice(TRANSLATED_DIR.length)));
     const states = await this.fileStates(login);
     return all
-      .filter((p) => p.startsWith(ORIGINAL_DIR) && formatOf(p))
+      .filter((p) => p.startsWith(ORIGINAL_DIR) && formatOf(p) && !isCreditsFile(p))
       .map((p) => {
         const path = p.slice(ORIGINAL_DIR.length);
         return {
@@ -149,6 +152,9 @@ export class Reviews {
   private async loadPair(sha: string, path: string) {
     const format = formatOf(path);
     if (!format || path.includes("..")) throw new HttpError(400, "Unsupported file");
+    if (isCreditsFile(path)) {
+      throw new HttpError(400, "CREDITS.TXT is not reviewed line by line: Ludovico adds each reviewer to it when their pull request is merged");
+    }
     let originalBytes: Uint8Array, translatedBytes: Uint8Array;
     try {
       originalBytes = await this.repo.readFile(sha, ORIGINAL_DIR + path);
@@ -338,6 +344,61 @@ export class Reviews {
       }
     }
     if (submitted.length) this.head = undefined;
+    // Every merged session is due a credit, including ones merged before
+    // credits existed. Rows that are already there (credited or not) stay.
+    await this.db.execute(`insert ignore into credits (session_id) select id from review_sessions where status = 'merged'`);
+    try {
+      await this.creditReviewers();
+    } catch (err) {
+      // Never block review syncing; the names are added on a later sync.
+      console.error("crediting reviewers failed:", (err as Error).message);
+    }
+  }
+
+  /**
+   * Adds the reviewers of merged sessions that are not credited yet to the
+   * "@Revisão (pt-br)" section of the translated CREDITS.TXT, in one commit
+   * on the default branch. Names already listed there are not added again,
+   * and a name removed by hand later does not come back.
+   */
+  creditReviewers(): Promise<void> {
+    this.crediting ??= this.addCredits().finally(() => (this.crediting = undefined));
+    return this.crediting;
+  }
+
+  private async addCredits(): Promise<void> {
+    const due = await this.db.query<{ session_id: number; login: string; name: string | null }>(
+      `select c.session_id, s.login, u.name from credits c
+       join review_sessions s on s.id = c.session_id
+       left join users u on u.login = s.login
+       where c.credited_at is null order by s.resolved_at, s.id`,
+    );
+    if (!due.length) return;
+    // Users without a row (DEV_LOGIN) go in by login; Google logins (g_<id>)
+    // are not names, so such a reviewer is skipped rather than listed by id.
+    const names = due.map((d) => creditName(d.name ?? (d.login.startsWith("g_") ? "" : d.login))).filter((n): n is string => !!n);
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const baseSha = await this.repo.headSha();
+      const paths = (await this.repo.listFiles(baseSha)).filter((p) => p.startsWith(TRANSLATED_DIR) && isCreditsFile(p));
+      if (!paths.length) return; // nothing to credit into yet: stay due
+      const files: { path: string; content: Uint8Array }[] = [];
+      for (const path of paths) {
+        const updated = addReviewerCredits(decodeCp1252(await this.repo.readFile(baseSha, path)), names);
+        if (updated !== null) files.push({ path, content: encodeCp1252(updated) });
+      }
+      if (files.length) {
+        const message = `Credit ${names.length === 1 ? "reviewer" : "reviewers"} in CREDITS.TXT\n\n${names.map((n) => `- ${n}`).join("\n")}`;
+        if ((await this.repo.commitToDefaultBranch({ baseSha, message, files })) === null) continue; // branch moved: read it again
+        this.head = undefined;
+      }
+      await this.db.execute(
+        `update credits set credited_at = current_timestamp(3) where session_id in (${due.map(() => "?").join(", ")})`,
+        due.map((d) => d.session_id),
+      );
+      return;
+    }
+    throw new Error("the default branch kept moving; will try again on the next sync");
   }
 
   async syncIfStale(maxAgeMs = 60_000): Promise<void> {

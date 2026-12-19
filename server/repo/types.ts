@@ -18,6 +18,13 @@ export interface ReviewChange {
   files: { path: string; content: Uint8Array }[];
 }
 
+export interface DirectCommit {
+  /** Must be the current head of the default branch. */
+  baseSha: string;
+  message: string;
+  files: { path: string; content: Uint8Array }[];
+}
+
 export interface RepoBackend {
   /** Commit sha of the default branch. */
   headSha(): Promise<string>;
@@ -27,4 +34,10 @@ export interface RepoBackend {
   /** Creates `branch` from `baseSha` with one commit holding `files`, and opens a pull request. */
   openReviewPullRequest(change: ReviewChange): Promise<PullRequestInfo>;
   pullState(number: number): Promise<PullState>;
+  /**
+   * Commits `files` straight onto the default branch, as a fast-forward of
+   * `baseSha`. Returns the new head, or null when the branch moved meanwhile
+   * (nothing is changed then; read it again and retry).
+   */
+  commitToDefaultBranch(change: DirectCommit): Promise<string | null>;
 }
