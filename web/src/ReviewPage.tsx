@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkLine, visibleLength, type Issue } from "../../shared/checks.ts";
-import { api, type FileDetail, type Role } from "./api.ts";
+import { api, type FileDetail, type FileSummary, type Role } from "./api.ts";
 import { clearDraft, loadDraft, saveDraft } from "./drafts.ts";
 import { EndReviewButton } from "./EndReview.tsx";
-import { navigate } from "./router.ts";
+import { nextFile, randomFile, randomPool } from "./pick.ts";
+import { navigate, reviewUrl } from "./router.ts";
 
 function AutoTextarea({ value, onChange, readOnly, invalid }: { value: string; onChange?: (v: string) => void; readOnly?: boolean; invalid?: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -36,6 +37,7 @@ export function ReviewPage({ path, role }: { path: string; role: Role }) {
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string; href?: string } | null>(null);
+  const [files, setFiles] = useState<FileSummary[]>([]);
 
   useEffect(() => {
     document.title = name;
@@ -48,6 +50,8 @@ export function ReviewPage({ path, role }: { path: string; role: Role }) {
       if (draft) setMessage({ kind: "ok", text: `Restored your draft from ${new Date(draft.savedAt).toLocaleString()}.` });
     }).catch((e) => setMessage({ kind: "error", text: e.message }));
     api.session().then((s) => setMarkedCount(s.files.length));
+    // Fetched per file so the random pool reflects files marked since the last one.
+    api.files().then(setFiles).catch(() => setFiles([]));
   }, [path]);
 
   const issues: Issue[][] = useMemo(
@@ -91,6 +95,13 @@ export function ReviewPage({ path, role }: { path: string; role: Role }) {
   };
 
   const back = () => navigate("/");
+  // Unsaved edits are safe to leave: they are kept as a draft in this browser.
+  const next = nextFile(files, path);
+  const random = () => {
+    const pick = randomFile(files, "", path);
+    if (pick) navigate(reviewUrl(pick.path));
+  };
+  const hasRandom = randomPool(files, "", path).length > 0;
 
   return (
     <main className="page review">
@@ -110,6 +121,12 @@ export function ReviewPage({ path, role }: { path: string; role: Role }) {
           {dirty && (
             <button className="link small" onClick={() => setTexts(baseline)}>Discard my edits</button>
           )}
+          <button className="button" onClick={() => next && navigate(reviewUrl(next.path))} disabled={!next} title={next ? next.path : "This is the last file"}>
+            Next
+          </button>
+          <button className="button" onClick={random} disabled={!hasRandom} title={hasRandom ? "A random file nobody has reviewed yet" : "No other unreviewed files"}>
+            Next Random
+          </button>
           {wanderer ? (
             <span className="muted small">{dirty ? "Draft kept in this browser. " : ""}<a href="/auth/google">Sign in with Google to submit</a></span>
           ) : (

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Downloads, type FileState, type FileSummary, type Role, type Session, type Stats } from "./api.ts";
 import { draftPaths } from "./drafts.ts";
 import { EndReviewButton } from "./EndReview.tsx";
+import { randomFile } from "./pick.ts";
 import { navigate, reviewUrl } from "./router.ts";
 
 const STATE_LABEL: Record<FileState, string> = {
@@ -48,8 +49,8 @@ export function Dashboard({ role }: { role: Role }) {
   );
 
   const next = () => {
-    const pool = files.filter((f) => f.translated && f.state === "unreviewed" && (!folder || f.folder === folder));
-    if (pool.length) navigate(reviewUrl(pool[Math.floor(Math.random() * pool.length)].path));
+    const pick = randomFile(files, folder);
+    if (pick) navigate(reviewUrl(pick.path));
   };
 
   const sync = async () => {
