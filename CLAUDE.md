@@ -95,7 +95,7 @@ Provider tokens are used once and dropped. The session is an HMAC-signed cookie 
 
 ### API
 
-Routes in `server/app.ts`; everything under `/api` except `/api/me` and `/api/downloads` requires a session. `/api/downloads` (`server/downloads.ts`) sums GitHub's per-asset `download_count` for the `.zip`/`.exe` files of the content repo's releases (published by its release workflow), cached 15 minutes; it returns null with a local content repo. File paths are relative to `original/`/`translated/` and passed as the URL tail (`/api/file/dialog/ACBrahmn.msg`). In production the server also serves `dist/` with an SPA fallback, so run `npm run build` before `npm run dev` if you want the UI on :3000.
+Routes in `server/app.ts`; everything under `/api` except `/api/me` and `/api/downloads` requires a session. `/api/downloads` (`server/downloads.ts`) sums GitHub's per-asset `download_count` for the `.zip`/`.exe` files of the content repo's releases (published by its release workflow), cached 15 minutes; it returns null with a local content repo. `latest.file` is the newest release's zip as a direct link (GitHub's fixed `releases/latest/download/<name>`, or the tagged link for a prerelease), and the signed-out sign-in page in `web/src/main.tsx` shows it as a download button so visitors can get the translation without signing in. File paths are relative to `original/`/`translated/` and passed as the URL tail (`/api/file/dialog/ACBrahmn.msg`). In production the server also serves `dist/` with an SPA fallback, so run `npm run build` before `npm run dev` if you want the UI on :3000.
 
 ## Deployment
 

@@ -22,8 +22,21 @@ test("sums package downloads across releases, ignoring checksums and drafts", ()
   assert.deepEqual(result, {
     total: 50,
     releases: 2,
-    latest: { tag: "v0.3", url: "https://github.com/o/r/releases/tag/v0.3", downloads: 10, publishedAt: "2026-12-20T00:00:00Z" },
+    latest: {
+      tag: "v0.3",
+      url: "https://github.com/o/r/releases/tag/v0.3",
+      downloads: 10,
+      publishedAt: "2026-12-20T00:00:00Z",
+      file: { name: "fallout2-ptbr.zip", url: "https://github.com/o/r/releases/latest/download/fallout2-ptbr.zip" },
+    },
   });
+});
+
+test("download link: tagged for a prerelease, none without a zip", () => {
+  const pre = summarize([release("v0.5-rc1", "2026-12-22T00:00:00Z", [["fallout2-ptbr.zip", 1]], { prerelease: true })]);
+  assert.deepEqual(pre.latest?.file, { name: "fallout2-ptbr.zip", url: "https://github.com/o/r/releases/download/v0.5-rc1/fallout2-ptbr.zip" });
+  const noZip = summarize([release("v0.6", "2026-12-23T00:00:00Z", [["fallout2-ptbr-setup.exe", 2]])]);
+  assert.equal(noZip.latest?.file, null);
 });
 
 test("no releases gives zero and no latest", () => {

@@ -53,7 +53,13 @@ export interface Stats {
 export interface Downloads {
   total: number;
   releases: number;
-  latest: { tag: string; url: string; downloads: number; publishedAt: string } | null;
+  latest: {
+    tag: string;
+    url: string;
+    downloads: number;
+    publishedAt: string;
+    file: { name: string; url: string } | null;
+  } | null;
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {

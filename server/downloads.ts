@@ -4,7 +4,14 @@ import type { Release } from "./repo/types.ts";
 export interface Downloads {
   total: number;
   releases: number;
-  latest: { tag: string; url: string; downloads: number; publishedAt: string } | null;
+  latest: {
+    tag: string;
+    url: string;
+    downloads: number;
+    publishedAt: string;
+    /** Direct link to the release zip, shown on the public sign-in page. */
+    file: { name: string; url: string } | null;
+  } | null;
 }
 
 // The release workflow uploads fallout2-ptbr.zip (and later a setup .exe)
@@ -54,6 +61,25 @@ export function summarize(releases: Release[]): Downloads {
   return {
     total: published.reduce((n, r) => n + count(r), 0),
     releases: published.length,
-    latest: newest ? { tag: newest.tag, url: newest.url, downloads: count(newest), publishedAt: newest.publishedAt } : null,
+    latest: newest
+      ? { tag: newest.tag, url: newest.url, downloads: count(newest), publishedAt: newest.publishedAt, file: packageLink(newest) }
+      : null,
   };
+}
+
+/**
+ * The zip of a release as a direct download. For a full release this is
+ * GitHub's fixed releases/latest/download/<name> link, which keeps working
+ * while the 15 minute cache is behind a newer release; a prerelease is never
+ * "latest" on GitHub, so it gets its own tagged link.
+ */
+function packageLink(release: Release): { name: string; url: string } | null {
+  const zip = release.assets.find((a) => /\.zip$/i.test(a.name));
+  const repoUrl = release.url.replace(/\/releases\/tag\/[^/]+$/, "");
+  if (!zip || repoUrl === release.url) return null;
+  const name = encodeURIComponent(zip.name);
+  const url = release.prerelease
+    ? `${repoUrl}/releases/download/${encodeURIComponent(release.tag)}/${name}`
+    : `${repoUrl}/releases/latest/download/${name}`;
+  return { name: zip.name, url };
 }

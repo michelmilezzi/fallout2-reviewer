@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Downloads, type FileState, type FileSummary, type Role, type Session, type Stats } from "./api.ts";
 import { draftPaths } from "./drafts.ts";
 import { EndReviewButton } from "./EndReview.tsx";
+import { publishStats } from "./Header.tsx";
 import { randomFile } from "./pick.ts";
 import { navigate, reviewUrl } from "./router.ts";
 
@@ -28,6 +29,7 @@ export function Dashboard({ role }: { role: Role }) {
     Promise.all([api.stats(), api.files(), api.session()])
       .then(([s, f, sess]) => {
         setStats(s);
+        publishStats(s);
         setFiles(f);
         setSession(sess);
       })
@@ -56,7 +58,9 @@ export function Dashboard({ role }: { role: Role }) {
   const sync = async () => {
     setSyncing(true);
     try {
-      setStats(await api.sync());
+      const s = await api.sync();
+      setStats(s);
+      publishStats(s);
       setFiles(await api.files());
     } catch (e) {
       setError((e as Error).message);
