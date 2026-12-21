@@ -7,6 +7,7 @@ import { Footer } from "./Footer.tsx";
 import { Header } from "./Header.tsx";
 import { ReviewPage } from "./ReviewPage.tsx";
 import { usePath } from "./router.ts";
+import { StarLink, useStars } from "./stars.tsx";
 import "@fontsource-variable/newsreader/opsz.css";
 import "@fontsource-variable/newsreader/opsz-italic.css";
 import "@fontsource/ibm-plex-mono/400.css";
@@ -150,6 +151,7 @@ function DownloadBox({
   file: NonNullable<Latest["file"]>;
   total: number;
 }) {
+  const translation = useStars().find((r) => r.name.endsWith("/fallout2-ptbr"));
   const date = new Date(latest.publishedAt).toLocaleDateString(undefined, {
     year: "numeric",
     month: "short",
@@ -170,6 +172,11 @@ function DownloadBox({
           Release notes
         </a>
       </p>
+      {translation && (
+        <p className="signin-star">
+          Liked it? <StarLink repo={translation} text="Star it on GitHub" />
+        </p>
+      )}
     </section>
   );
 }

@@ -195,6 +195,16 @@ table.list th { color: var(--muted); font-weight: 500; }
 .site-footer p { margin: 0 auto 6px; max-width: 46em; }
 .site-footer .footer-title { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; }
 .site-footer .footer-links { margin-top: 10px; }
+.site-footer .footer-stars { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+
+/* "Star on GitHub" links (stars.tsx) */
+.star-link { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.6; text-decoration: none; }
+.star-link:not(:has(.star-count)) { padding-right: 10px; }
+.star-link:hover { border-color: var(--accent); }
+.star-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.star-icon { color: #c99a1e; }
+.star-count { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; padding: 0 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+.signin-star { margin: 14px 0 0; font-size: 14px; color: var(--muted); display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; }
 
 /* Analytics consent (ConsentBanner.tsx) */
 .consent { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 10; max-width: 640px; margin: 0 auto; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 14px 18px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15); font-size: 14px; }

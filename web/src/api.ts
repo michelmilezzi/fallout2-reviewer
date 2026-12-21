@@ -62,6 +62,14 @@ export interface Downloads {
   } | null;
 }
 
+/** A "star on GitHub" link; stars is null when the server has no count. */
+export interface StarredRepo {
+  name: string;
+  label: string;
+  url: string;
+  stars: number | null;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -88,4 +96,5 @@ export const api = {
   stats: () => request<Stats>("GET", "/api/stats"),
   sync: () => request<Stats>("POST", "/api/sync"),
   downloads: () => request<Downloads | null>("GET", "/api/downloads"),
+  stars: () => request<StarredRepo[]>("GET", "/api/stars"),
 };

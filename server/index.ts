@@ -6,6 +6,7 @@ import { DownloadCounter } from "./downloads.ts";
 import { GitHubRepo } from "./repo/github.ts";
 import { LocalGitRepo } from "./repo/local.ts";
 import { Reviews } from "./reviews.ts";
+import { StarCounter } from "./stars.ts";
 
 const config = loadConfig();
 let dbConfig = config.db;
@@ -23,7 +24,9 @@ const reviews = new Reviews(repo, db);
 
 const webDir = fileURLToPath(new URL("../dist", import.meta.url));
 const downloads = repo instanceof GitHubRepo ? new DownloadCounter(() => repo.releases()) : undefined;
-createApp(config, reviews, webDir, downloads).listen(config.port, () => {
+// Star links are always shown; counts need GitHub credentials, so a local content repo shows plain links.
+const stars = new StarCounter(repo instanceof GitHubRepo ? (name) => repo.stargazers(name) : undefined);
+createApp(config, reviews, webDir, downloads, stars).listen(config.port, () => {
   console.log(`Ludovico listening on port ${config.port}${config.baseUrl ? `, public URL ${config.baseUrl}` : ""}`);
 });
 

@@ -155,4 +155,11 @@ export class GitHubRepo implements RepoBackend {
       assets: r.assets.map((a) => ({ name: a.name, downloads: a.download_count })),
     }));
   }
+
+  /** Stargazer count of any public repository, read with this app's credentials (5,000 requests an hour instead of 60). */
+  async stargazers(fullName: string): Promise<number> {
+    const gh = await this.client();
+    const [owner, repo] = fullName.split("/");
+    return (await gh.rest.repos.get({ owner, repo })).data.stargazers_count;
+  }
 }

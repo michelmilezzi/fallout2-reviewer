@@ -6,13 +6,14 @@ import type { Config } from "./config.ts";
 import type { DownloadCounter } from "./downloads.ts";
 import { privacyPage } from "./privacy.ts";
 import { rateLimit } from "./rate-limit.ts";
+import type { StarCounter } from "./stars.ts";
 import { isPublicPath as isPublic, renderIndex, robotsTxt, sitemapXml } from "./seo.ts";
 import { HttpError, type Reviewer, type Reviews } from "./reviews.ts";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 const wrap = (fn: Handler) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
 
-export function createApp(config: Config, reviews: Reviews, webDir?: string, downloads?: DownloadCounter) {
+export function createApp(config: Config, reviews: Reviews, webDir?: string, downloads?: DownloadCounter, stars?: StarCounter) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -39,6 +40,8 @@ export function createApp(config: Config, reviews: Reviews, webDir?: string, dow
   });
   // Public: release download counts from GitHub (null when the content repo is local).
   router.get("/api/downloads", wrap(async (_req, res) => res.json(downloads ? await downloads.get() : null)));
+  // Public: the "star on GitHub" links, with cached counts (stars: null when unknown).
+  router.get("/api/stars", wrap(async (_req, res) => res.json(stars ? await stars.get() : [])));
   router.get("/privacy", (req, res) => res.type("html").send(privacyPage(config, publicOrigin(config, req))));
 
   const api = express.Router();
