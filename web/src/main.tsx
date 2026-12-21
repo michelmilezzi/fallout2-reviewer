@@ -158,26 +158,26 @@ function DownloadBox({
     day: "numeric",
   });
   return (
-    <section className="signin-download" aria-label="Download the translation">
-      <a className="button primary" href={file.url}>
-        Download the translation ({latest.tag})
-      </a>
-      <p className="signin-note">
-        {file.name} · released {date} · {total.toLocaleString()}{" "}
-        {total === 1 ? "download" : "downloads"}
-        <br />
-        Extract it into your Fallout 2 folder. Set `language=pt_br` in
-        fallout2.cfg.{" "}
-        <a href={latest.url} target="_blank" rel="noreferrer">
-          Release notes
+    <p className="signin-note">
+      <section
+        className="signin-download"
+        aria-label="Download the translation"
+      >
+        <a className="button primary" href={file.url}>
+          Download the translation ({latest.tag})
         </a>
-      </p>
-      {translation && (
-        <p className="signin-star">
-          Liked it? <StarLink repo={translation} text="Star it on GitHub" />
+        <p className="signin-note">
+          {file.name} · released {date} · {total.toLocaleString()}{" "}
+          {total === 1 ? "download" : "downloads"}
+          <br />
+          Extract it into your Fallout 2 folder. Set `language=pt_br` in
+          fallout2.cfg.{" "}
+          <a href={latest.url} target="_blank" rel="noreferrer">
+            Release notes
+          </a>
         </p>
-      )}
-    </section>
+      </section>
+    </p>
   );
 }
 
