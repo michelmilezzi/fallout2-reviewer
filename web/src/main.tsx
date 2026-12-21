@@ -66,13 +66,6 @@ function App() {
             into Brazilian Portuguese. Type a phrase, pick a direction, and let
             old world know-how do the rest. Radroach slang not included.
           </p>
-          {downloads?.latest?.file && (
-            <DownloadBox
-              latest={downloads.latest}
-              file={downloads.latest.file}
-              total={downloads.total}
-            />
-          )}
           <div className="signin-actions">
             {methods.google && (
               <a className="button primary" href="/auth/google">
@@ -106,6 +99,13 @@ function App() {
               Wanderers can read every file and keep drafts in this browser.
               Sign in with Google to send your review.
             </p>
+          )}
+          {downloads?.latest?.file && (
+            <DownloadBox
+              latest={downloads.latest}
+              file={downloads.latest.file}
+              total={downloads.total}
+            />
           )}
           <p className="signin-note">
             <a href="/privacy">Privacy</a>
@@ -164,7 +164,8 @@ function DownloadBox({
         {file.name} · released {date} · {total.toLocaleString()}{" "}
         {total === 1 ? "download" : "downloads"}
         <br />
-        Extract it into your Fallout 2 folder.{" "}
+        Extract it into your Fallout 2 folder. Set `language=pt_br` in
+        fallout2.cfg.{" "}
         <a href={latest.url} target="_blank" rel="noreferrer">
           Release notes
         </a>
